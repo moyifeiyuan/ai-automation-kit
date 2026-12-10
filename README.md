@@ -11,7 +11,7 @@
 
 ## 下载
 
-- 用 git：`git clone https://github.com/<本仓库地址>.git`
+- 用 git：`git clone https://github.com/moyifeiyuan/ai-automation-kit.git`
 - 不用 git：点页面上的绿色 **Code** 按钮 → **Download ZIP**
 
 ## 许可
