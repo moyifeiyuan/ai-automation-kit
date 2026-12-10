@@ -1,0 +1,4 @@
+pywinauto>=0.6.8
+requests>=2.31
+pillow>=10
+frida>=16

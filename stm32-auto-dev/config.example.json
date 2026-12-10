@@ -1,0 +1,29 @@
+{
+  "_comment": "复制为 config.json 后按需填写；留空的路径会自动探测。也可用环境变量 STM32_CUBEMX / KEIL_UV4 / STM32_PROGRAMMER_CLI / STLINK_CLI 覆盖。单个工程可在工程根放 stm32auto.json（结构相同，只写要覆盖的键）。Windows 路径里的反斜杠要写成 \\\\ 或直接用 /。",
+  "cubemx_exe": "",
+  "uv4_exe": "",
+  "programmer_cli": "",
+  "stlink_cli": "",
+  "toolchain": "MDK-ARM V5",
+  "work_dir": "",
+  "keep_snapshots": 5,
+  "build_timeout_sec": 300,
+  "patch": {
+    "hal_modules": [],
+    "user_dirs": ["app", "BSP"],
+    "extra_includes": [],
+    "extra_libs": [],
+    "force_compiler": ""
+  },
+  "flash": {
+    "tool": "auto",
+    "expect_dev_id": "",
+    "dev_id_addr": "0xE0042000",
+    "uid_addr": "",
+    "retries": 3
+  },
+  "serial": {
+    "port": "auto",
+    "baud": 115200
+  }
+}

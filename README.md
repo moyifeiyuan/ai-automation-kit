@@ -1,0 +1,23 @@
+# AI 自动化工具包
+
+让 AI（Claude Code、Trae、Cursor 等）直接操作电子工程软件和开发流程的几个小工具。每个子目录都可以单独使用，部署方法见各自的 README。
+
+| 目录 | 是什么 | 介绍文章 |
+|---|---|---|
+| [proteus-auto-mcp](proteus-auto-mcp/) | Proteus 9.1 自动画原理图、校验网表、跑仿真的 MCP 服务器 | [知乎](https://zhuanlan.zhihu.com/p/2114434255543605199) |
+| [stm32-auto-dev](stm32-auto-dev/) | STM32 全自动开发流程：CubeMX 无头生成 → Keil 编译 → 烧录 → 串口验证（Claude Code 技能） | [知乎](https://zhuanlan.zhihu.com/p/2114436387097334626) |
+| [claude-pet](claude-pet/) | 跟着 Claude Code 状态做动作的 Windows 任务栏桌宠 | [知乎](https://zhuanlan.zhihu.com/p/2114434530023039775) |
+| [matlab-mcp-guide](matlab-mcp-guide/) | MathWorks 官方 MATLAB / Simulink MCP 的中文部署指南和踩坑记录（不含官方代码） | [知乎](https://zhuanlan.zhihu.com/p/2114433788029702965) |
+
+## 下载
+
+- 用 git：`git clone https://github.com/<本仓库地址>.git`
+- 不用 git：点页面上的绿色 **Code** 按钮 → **Download ZIP**
+
+## 许可
+
+- 各子目录的代码按其中的 LICENSE（MIT）发布；matlab-mcp-guide 文字为 CC BY 4.0。
+- claude-pet 的美术素材不在本仓库内，由脚本从原作者处下载，按其原许可（CC BY-NC-SA 4.0）使用。
+- 本项目与 Labcenter、ST、Arm/Keil、MathWorks、Anthropic 均无关系，所需软件请自备正版。
+
+有问题欢迎提 issue，或者在知乎文章下评论。

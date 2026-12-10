@@ -1,0 +1,26 @@
+# local config (contains your machine paths)
+config.json
+stm32auto.json
+
+# pipeline work dir / logs
+.stm32auto/
+*.jsonl
+*.log
+
+# python
+__pycache__/
+*.pyc
+
+# Keil / CubeMX build output (if you put a test project here)
+MDK-ARM/*/
+*.uvguix.*
+*.uvoptx
+*.hex
+*.axf
+*.bin
+*.map
+*.lst
+*.o
+*.d
+*.crf
+*.bak

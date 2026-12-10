@@ -1,0 +1,16 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# 本机生成的文件（install.bat / setup.py 会在本地重新生成，不要提交）
+config.json
+mcp_config.json
+device_index.json
+
+# 示例与调试输出
+examples/output/
+*.pdsprj
+*.pdsbak
+*.pdif
+*.workspace

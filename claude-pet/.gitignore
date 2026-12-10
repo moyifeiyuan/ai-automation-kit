@@ -1,0 +1,21 @@
+# 第三方美术素材：不随仓库分发，用 fetch_pack.py 下载 / 自备
+pack/
+assets/*.png
+assets/*.webp
+!assets/README.md
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 运行数据与日志（默认在 %LOCALAPPDATA%\ClaudePet，这里以防万一）
+*.log
+status.json
+config.json
+*.tmp
+*.part
+*.bak_before_*
+*.before_*

@@ -1,0 +1,95 @@
+{
+ "title": "555 LED blinker",
+ "components": [
+  {
+   "ref": "U1",
+   "part": "NE555"
+  },
+  {
+   "ref": "R1",
+   "part": "RES",
+   "value": "1k"
+  },
+  {
+   "ref": "R2",
+   "part": "RES",
+   "value": "10k"
+  },
+  {
+   "ref": "C1",
+   "part": "CAP-ELEC",
+   "value": "10uF"
+  },
+  {
+   "ref": "C2",
+   "part": "CAP",
+   "value": "10nF"
+  },
+  {
+   "ref": "R3",
+   "part": "RES",
+   "value": "330"
+  },
+  {
+   "ref": "D1",
+   "part": "LED-RED"
+  }
+ ],
+ "nets": [
+  {
+   "name": "+5V",
+   "pins": [
+    "U1.VCC",
+    "U1.R",
+    "R1.1"
+   ]
+  },
+  {
+   "name": "DIS",
+   "pins": [
+    "R1.2",
+    "U1.DC",
+    "R2.1"
+   ]
+  },
+  {
+   "name": "THR",
+   "pins": [
+    "R2.2",
+    "U1.TH",
+    "U1.TR",
+    "C1.+"
+   ]
+  },
+  {
+   "name": "GND",
+   "pins": [
+    "U1.GND",
+    "C1.-",
+    "C2.2",
+    "D1.K"
+   ]
+  },
+  {
+   "name": "CTRL",
+   "pins": [
+    "U1.CV",
+    "C2.1"
+   ]
+  },
+  {
+   "name": "OUT",
+   "pins": [
+    "U1.Q",
+    "R3.1"
+   ]
+  },
+  {
+   "name": "LEDA",
+   "pins": [
+    "R3.2",
+    "D1.A"
+   ]
+  }
+ ]
+}
