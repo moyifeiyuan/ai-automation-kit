@@ -213,7 +213,7 @@ GCC 路线用到的 CubeMX、arm-none-eabi-gcc、CMake、Ninja、CubeProgrammer 
 
 ## 更新记录
 
-**v1.1（2026-12）**
+**v1.1（2026-12）** 介绍文章：https://zhuanlan.zhihu.com/p/2116645625622179906
 - 新增 GCC 路线：`-Toolchain gcc`，CubeMX 生成 CMake 工程，用 arm-none-eabi-gcc + CMake + Ninja 编译，不需要 Keil，没有 32KB 限制。
 - GCC 报错按 `文件:行:列` 列出前 10 条，能抓到链接错误（`undefined reference`）和 Flash 溢出；编译后打印 Flash / RAM 占用。
 - 已有工程会自动认出是 Keil 还是 GCC；Keil 工程可以加 `-Toolchain gcc` 转过去，两套并存。
