@@ -19,10 +19,13 @@ $cfg = Get-AutoConfig $ProjectRoot
 $rows = @()
 $found = @{}
 foreach ($t in @(
-        @{ id = 'cubemx';     label = 'STM32CubeMX';               need = $true },
-        @{ id = 'uv4';        label = 'Keil MDK UV4';              need = $true },
-        @{ id = 'programmer'; label = 'STM32CubeProgrammer CLI';   need = $false },
-        @{ id = 'stlink';     label = 'ST-LINK Utility CLI (old)'; need = $false })) {
+        @{ id = 'cubemx';     label = 'STM32CubeMX' },
+        @{ id = 'uv4';        label = 'Keil MDK UV4         [keil]' },
+        @{ id = 'gcc';        label = 'arm-none-eabi-gcc    [gcc]' },
+        @{ id = 'cmake';      label = 'CMake                [gcc]' },
+        @{ id = 'ninja';      label = 'Ninja                [gcc]' },
+        @{ id = 'programmer'; label = 'STM32CubeProgrammer CLI' },
+        @{ id = 'stlink';     label = 'ST-LINK Utility CLI (old)' })) {
     $r = Resolve-ToolInfo $t.id '' $cfg
     $ok = $r.path -and (Test-Path $r.path)
     if ($ok) { $found[$t.id] = $r.path }
@@ -41,7 +44,17 @@ if ($found['uv4']) {
     $ac6 = Test-Path (Join-Path $armDir 'ARMCLANG\bin\armclang.exe')
     Write-Host ("Keil compilers     : AC5(armcc)=" + $ac5 + "  AC6(armclang)=" + $ac6)
 }
+if ($found['gcc']) {
+    $v = & $found['gcc'] -dumpversion 2>$null
+    Write-Host ("arm-none-eabi-gcc  : $v")
+}
+if ($found['cmake']) {
+    $v = (& $found['cmake'] --version 2>$null | Select-Object -First 1) -replace '^cmake version\s*', ''
+    $ok = try { [version]($v -replace '[^\d\.].*$', '') -ge [version]'3.22' } catch { $false }
+    Write-Host ("CMake version      : $v" + $(if ($ok) { '' } else { '  (CubeMX projects need 3.22+)' }))
+}
 if (-not ($found['programmer'] -or $found['stlink'])) { Write-Host 'Flasher            : none found (need STM32CubeProgrammer or ST-LINK Utility)' }
+
 
 $py = Get-Command python -ErrorAction SilentlyContinue
 if ($py) {
@@ -56,6 +69,13 @@ if ($ports) {
     $ports | ForEach-Object { Write-Host ('  ' + $_.Name) }
 } else { Write-Host 'COM ports          : none' }
 
+$keilOk = $found['cubemx'] -and $found['uv4']
+$gccOk  = $found['cubemx'] -and $found['gcc'] -and $found['cmake'] -and $found['ninja']
+Write-Host ''
+Write-Host ("Keil route (toolchain keil): " + $(if ($keilOk) { 'READY' } else { 'not ready (needs CubeMX + Keil MDK)' }))
+Write-Host ("GCC  route (toolchain gcc) : " + $(if ($gccOk) { 'READY' } else { 'not ready (needs CubeMX 6.11+ + gcc + cmake + ninja; STM32CubeCLT has the last three)' }))
+if ($keilOk -and -not $gccOk) { $sugg = 'keil' } elseif ($gccOk -and -not $keilOk) { $sugg = 'gcc' } else { $sugg = '' }
+
 if ($WriteConfig) {
     $path = Join-Path $script:SkillRoot 'config.json'
     $cur = Read-JsonFile $path
@@ -65,6 +85,10 @@ if ($WriteConfig) {
     if ($found['uv4'])        { $cur['uv4_exe']        = $found['uv4'] }
     if ($found['programmer']) { $cur['programmer_cli'] = $found['programmer'] }
     if ($found['stlink'])     { $cur['stlink_cli']     = $found['stlink'] }
+    if ($found['gcc'])        { $cur['gcc_exe']        = $found['gcc'] }
+    if ($found['cmake'])      { $cur['cmake_exe']      = $found['cmake'] }
+    if ($found['ninja'])      { $cur['ninja_exe']      = $found['ninja'] }
+    if ($sugg) { $cur['toolchain'] = $sugg; Write-Host "default toolchain set to: $sugg (the only route that is ready)" }
     Write-Utf8NoBom $path ($cur | ConvertTo-Json -Depth 6)
     Write-Host "config written: $path"
 }

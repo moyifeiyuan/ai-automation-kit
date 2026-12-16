@@ -39,9 +39,9 @@ function Info($m) { Write-Host "[flash] $m" }
 if (-not (Test-Path $HexPath)) { throw "hex not found: $HexPath" }
 $hex = (Resolve-Path $HexPath).Path
 if (-not $ProjectRoot) {
-    # <root>\MDK-ARM\<name>\<name>.hex  ->  <root>
+    # <root>\MDK-ARM\<name>\<name>.hex  or  <root>\build\Debug\<name>.hex  ->  <root>
     $guess = Split-Path (Split-Path (Split-Path $hex -Parent) -Parent) -Parent
-    if ($guess -and (Test-Path (Join-Path $guess 'MDK-ARM'))) { $ProjectRoot = $guess }
+    if ($guess -and ((Test-Path (Join-Path $guess 'MDK-ARM')) -or (Test-Path (Join-Path $guess 'CMakeLists.txt')))) { $ProjectRoot = $guess }
 }
 $cfg = Get-AutoConfig $ProjectRoot
 $fc  = $cfg.flash

@@ -2,7 +2,8 @@
 #
 # Tool path resolution order (first hit wins):
 #   1. explicit script parameter
-#   2. environment variable (STM32_CUBEMX / KEIL_UV4 / STM32_PROGRAMMER_CLI / STLINK_CLI)
+#   2. environment variable (STM32_CUBEMX / KEIL_UV4 / STM32_PROGRAMMER_CLI / STLINK_CLI /
+#                            ARM_NONE_EABI_GCC / STM32_CMAKE / STM32_NINJA)
 #   3. config: <ProjectRoot>\stm32auto.json  overrides  <skill root>\config.json
 #   4. auto-detect (registry / uninstall entries / default install dirs / PATH)
 
@@ -45,7 +46,11 @@ function Get-DefaultConfig {
         uv4_exe        = ''
         programmer_cli = ''
         stlink_cli     = ''
-        toolchain      = 'MDK-ARM V5'
+        gcc_exe        = ''
+        cmake_exe      = ''
+        ninja_exe      = ''
+        toolchain      = 'keil'
+        build_type     = 'Debug'
         work_dir       = ''
         keep_snapshots = 5
         build_timeout_sec = 300
@@ -95,11 +100,44 @@ function Find-UninstallLocation([string]$namePattern) {
     }
 }
 
+# Expand a wildcard path, newest version folder first (e.g. C:\ST\STM32CubeCLT_*\...).
+function Expand-Glob([string]$pattern) {
+    @(Get-Item -Path $pattern -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | ForEach-Object { $_.FullName })
+}
+
+function Find-OnPath([string]$exe) {
+    $cmd = Get-Command $exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cmd) { return $cmd.Source }
+}
+
+# STM32CubeCLT = ST's command-line bundle: GCC + CMake + Ninja + CubeProgrammer in one installer.
+function Get-CubeCltRoots {
+    $roots = @()
+    foreach ($loc in (Find-UninstallLocation 'STM32CubeCLT*')) { $roots += $loc }
+    foreach ($d in 'C:\ST', "$env:ProgramFiles\STMicroelectronics", 'D:\ST') { $roots += (Expand-Glob "$d\STM32CubeCLT*") }
+    return $roots
+}
+
 function Get-ToolCandidates([string]$tool) {
     $pf   = $env:ProgramFiles
     $pf86 = ${env:ProgramFiles(x86)}
     $c = @()
     switch ($tool) {
+        'gcc' {
+            $c += Find-OnPath 'arm-none-eabi-gcc.exe'
+            foreach ($r in (Get-CubeCltRoots)) { $c += "$r\GNU-tools-for-STM32\bin\arm-none-eabi-gcc.exe" }
+            foreach ($d in $pf86, $pf) { if ($d) { $c += (Expand-Glob "$d\Arm GNU Toolchain arm-none-eabi\*\bin\arm-none-eabi-gcc.exe") } }
+            $c += (Expand-Glob "$pf86\GNU Arm Embedded Toolchain\*\bin\arm-none-eabi-gcc.exe")
+        }
+        'cmake' {
+            $c += Find-OnPath 'cmake.exe'
+            foreach ($r in (Get-CubeCltRoots)) { $c += "$r\CMake\bin\cmake.exe" }
+            $c += "$pf\CMake\bin\cmake.exe"
+        }
+        'ninja' {
+            $c += Find-OnPath 'ninja.exe'
+            foreach ($r in (Get-CubeCltRoots)) { $c += "$r\Ninja\bin\ninja.exe" }
+        }
         'cubemx' {
             foreach ($loc in (Find-UninstallLocation 'STM32CubeMX*')) { $c += (Join-Path $loc 'STM32CubeMX.exe') }
             $c += "$pf\STMicroelectronics\STM32Cube\STM32CubeMX\STM32CubeMX.exe"
@@ -117,6 +155,7 @@ function Get-ToolCandidates([string]$tool) {
             foreach ($loc in (Find-UninstallLocation 'STM32CubeProgrammer*')) { $c += (Join-Path $loc 'bin\STM32_Programmer_CLI.exe') }
             $c += "$pf\STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe"
             if ($pf86) { $c += "$pf86\STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe" }
+            foreach ($r in (Get-CubeCltRoots)) { $c += "$r\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe" }
             $cmd = Get-Command STM32_Programmer_CLI.exe -ErrorAction SilentlyContinue
             if ($cmd) { $c += $cmd.Source }
         }
@@ -135,6 +174,20 @@ $script:ToolMap = @{
     uv4        = @{ env = 'KEIL_UV4';             key = 'uv4_exe' }
     programmer = @{ env = 'STM32_PROGRAMMER_CLI'; key = 'programmer_cli' }
     stlink     = @{ env = 'STLINK_CLI';           key = 'stlink_cli' }
+    gcc        = @{ env = 'ARM_NONE_EABI_GCC';    key = 'gcc_exe' }
+    cmake      = @{ env = 'STM32_CMAKE';          key = 'cmake_exe' }
+    ninja      = @{ env = 'STM32_NINJA';          key = 'ninja_exe' }
+}
+
+# 'keil' (MDK-ARM, UV4) or 'gcc' (CubeMX CMake project + arm-none-eabi-gcc + Ninja).
+# Accepts the CubeMX names too: 'MDK-ARM V5' -> keil, 'CMake' -> gcc.
+function Get-ToolchainKind([string]$v) {
+    switch -regex ("$v".Trim()) {
+        '^(gcc|cmake|arm-none-eabi.*)$' { return 'gcc' }
+        '^(keil|mdk.*)$'                { return 'keil' }
+        '^$'                            { return '' }
+        default { throw "unknown toolchain '$v' (use keil or gcc)" }
+    }
 }
 
 # Returns @{ path = '...'; source = 'param|env|config|auto|' }
