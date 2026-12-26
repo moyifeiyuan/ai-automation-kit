@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+firstclear/
+operbox.json
+*.png
+*.log
+*.jsonl

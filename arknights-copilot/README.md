@@ -1,0 +1,54 @@
+# 小白值班记 02 · 明日方舟单关助手
+
+把本机 [MAA](https://github.com/MaaAssistantArknights/MaaAssistantArknights) 和 [MAA 作业站](https://prts.maa.plus/) 接起来。可以扫描已持有干员、初筛作业、让本机 MaaCore 预检 JSON，再按一份选好的作业自动部署、撤退和开技能。你负责选关、检查练度和编队、决定是否开战。翻车后会停下来，方便复盘。**没有自动生成新攻略的功能。**
+
+## 准备
+
+在 Windows 上使用国服简体中文、横屏 16∶9 的安卓模拟器。准备 Python 3.11 或更高版本、ADB 和带资源的 Windows MAA。实测核心版本为 6.23.5。MAA 根目录下应有 MaaCore.dll、resource 和 Python/asst/asst.py。若发行包缺少 Python 绑定，请从上游仓库匹配版本的 src/Python 获取。先在 MAA 内确认连接正常，关闭其他正在控制模拟器的任务。
+
+在本目录打开 PowerShell，路径、端口按自己的电脑填写。只连接自己使用的本地模拟器。
+
+```powershell
+python -m venv .venv
+$py = '.\.venv\Scripts\python.exe'
+& $py -m pip install -r requirements.txt
+$env:MAA_DIR = 'C:\Games\MAA'
+$env:ARK_ADB = 'C:\Android\platform-tools\adb.exe'
+$env:ARK_ADDRESS = '127.0.0.1:5555'
+& $env:ARK_ADB connect $env:ARK_ADDRESS
+& $py -I -X utf8 test_arknights.py
+```
+
+## 找作业
+
+游戏停在首页时执行 box。它会操作模拟器并把干员资料写到本地 operbox.json。pick 只发送关卡查询，check 还会按作业编号拉取详情并交给本机核心解析。两者使用网络，不开战。已持有的干员、等级和精英化只够初筛，专精、模组和特殊装置仍需进游戏核对。
+
+```powershell
+& $py -I -X utf8 ark_firstclear.py box
+& $py -I -X utf8 ark_firstclear.py pick OS-EX-6
+& $py -I -X utf8 ark_firstclear.py check OS-EX-6
+Get-ChildItem .\firstclear\*.json
+```
+
+## 跑一关
+
+选择刚才通过检查的本地 JSON 或自己从作业站导出的完整文件。下例假定你将其另存为 plan.json。先读文件和作者的要求，核对 stage_name、技能、动作、装置和难度。多人备选组建议自行替换为实际干员，同时修改动作中的组名。
+
+1. 在游戏内选中**同一关**并进入编队页，手动配好阵容。编队页只能识别模式，无法再次核对关卡编号。
+2. 先预览。第二条命令会启动一局，建议先用演习。模式有 Exercise（普通演习）、Normal（普通实战）、Raid（突袭实战）。实战会花理智。
+3. 保持游戏前台，等结算。脚本比对启动模式、任务回调、结算关卡号、三星或突袭标记。证据保存在 firstclear 下，verified.json 表示核验通过。未确认时请检查屏幕，不要连续重跑。
+
+```powershell
+& $py -I -X utf8 ark_prepared.py OS-EX-6 .\plan.json Exercise
+& $py -I -X utf8 ark_prepared.py OS-EX-6 .\plan.json Exercise --start
+```
+
+同目录还有实验命令 `ark_firstclear.py clear 关卡号 --start`，只适用于能导航到的普通关，默认只尝试一局，会改动第四队，可能借一位助战。它依赖核心回调，无法识别时返回未知。片中用的是手动配队后的单局流程。
+
+## 边界与排错
+
+- 单局流程不改编队、不主动补充理智。一次只运行一个进程。游戏更新、端口、画面比例、技能和费用差异都可能使作业失败。自动操作可能受游戏规则限制，请自行核对并承担账号和资源风险。
+- 提示模式不符时，先确认站在编队页，再核对 MAA 模板版本。未找到关卡时更新资源。网络失败时可改用已经下载并确认过的本地 JSON。
+- 不要公开 operbox.json、firstclear、截图、设备标识或本地日志。这里没有打包 MaaCore、他人的作业、游戏素材、账号信息或桌宠美术。
+
+本目录自编脚本采用 MIT 许可。上游项目及社区作业归各自作者所有，本工具与游戏、MAA 官方均无隶属关系。
