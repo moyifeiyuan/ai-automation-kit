@@ -143,9 +143,10 @@ class Maa:
             raise RuntimeError('MAA 资源加载失败')
         self.a = Asst(callback=cb)
         if not offline:
-            self.a.set_instance_option(touch_type, touch)
+            if self.a.set_instance_option(touch_type, touch) is False:
+                raise RuntimeError(f"MAA 拒绝触控选项 {touch}，请检查核心和资源版本。")
             if not self.a.connect(ADB, ADDRESS):
-                raise RuntimeError('MAA 连不上模拟器 ' + ADDRESS)
+                raise RuntimeError(f"MAA {touch} 无法连接 {ADDRESS}，请关闭其他自动化程序并核对端口。")
 
     def run(self, task, params, timeout=1200):
         self.events.clear()

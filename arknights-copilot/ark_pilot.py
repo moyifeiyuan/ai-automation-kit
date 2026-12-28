@@ -12,14 +12,13 @@ import ark_route as route
 TASKS = ("Recruit", "Infrast", "Fight", "Mall", "Award", "Depot")
 DEFAULT = ["Recruit", "Infrast", "Fight", "Mall", "Award"]
 STAGE = r"[A-Z0-9]{1,10}(?:-[A-Z0-9]{1,8}){1,3}"
-PROMPT = """明日方舟仅输出紧凑JSON，省略未知项。追问改previous，新任务独立。拒绝用药碎石、直接执行。不明/不支持→{"kind":"ask","question":"中文追问"}
-所有关卡编号必须原样保留连字符，按字符串输出，禁止计算减法。险地{"kind":"route","start":"17-9","end":"17-11","retries":1,"budget":90,"goal":"稳妥"} 整章用chapter整数替换起止。goal可小队/省操作
-single stage,mode普通Normal/突袭Raid/演习Exercise,goal
-daily tasks数组Recruit公招/Infrast基建/Fight作战/Mall信用/Award领奖/Depot仓库;event优先活动
-farm item,count目标总库存
-日常与刷取可选stage,limit局数,schedule布尔仅每天9点。限时活动不猜关卡
-train name,elite,level,rank技能等级,skill技能号,mastery专精;仅明示才填current[精,级,技能等级],owned当前专精
-sync同步/report战报/device设备"""
+PROMPT = """你是明日方舟计划解析器。只返回一个紧凑JSON对象。message是请求，previous只供追问使用。保留关卡编号和连字符，不做减法。禁止扩大范围、增加日程、用药、碎石和直接执行。信息不足或不支持用{"kind":"ask","question":"中文追问"}。
+险地{"kind":"route","start":"17-9","end":"17-11","retries":1,"budget":90,"goal":"稳妥"} 单关省略end，整章用整数chapter代替起止。goal还可选小队或省操作。
+单关{"kind":"single","stage":"AB-EX-3","mode":"Raid"} 普通Normal、突袭Raid、演习Exercise。
+日常{"kind":"daily","tasks":["Fight"],"event":true,"limit":20} 仅指定任务。Recruit公招 Infrast基建 Mall信用 Award领奖 Depot仓库 Fight刷关。活动不猜关卡。
+材料{"kind":"farm","item":"固源岩","count":100} count目标总库存。日常与刷取可选stage和limit局数，明确每天九点才填schedule为true。
+养成{"kind":"train","name":"维什戴尔","elite":2,"level":90,"rank":7,"skill":3,"mastery":3} 仅明确提供时填current[精,级,技能等级]和owned当前专精。
+{"kind":"sync"}同步 {"kind":"report"}战报 {"kind":"device"}设备。"""
 SECRET = re.compile(r"(?i)(?:sk-[a-z0-9_-]{8,}|bearer\s+\S+|(?:api[ _-]?key|密钥|密码)\s*[:=：]\s*\S+)")
 
 
@@ -38,6 +37,143 @@ def connect(provider, cfg):
                 cfg = replace(cfg, model=best)
     ai.ask(cfg, "连接测试，请只回复 OK。")
     return cfg
+
+
+CHINESE = "零一二三四五六七八九"
+CHAPTER = r"(?:[0-9]{1,2}|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九])"
+CODE = r"(?<![A-Z0-9-])(" + STAGE + r")(?![A-Z0-9-])"
+MODES = {"险地": "route", "演习": "Exercise", "突袭": "Raid", "普通": "Normal", "常规": "Normal"}
+
+
+def chapter(text):
+    if text.isdecimal():
+        return int(text)
+    tens, sep, ones = text.partition("十")
+    if not sep:
+        return CHINESE.index(text)
+    return 10 * CHINESE.index(tens or "一") + CHINESE.index(ones or "零")
+
+
+def replace_stage(s, previous):
+    match = re.fullmatch(r"(?:请)?(?:把|将)?(" + STAGE + r")(?:改成|换到|改为|换成|改到)(" + STAGE + r")", s.upper())
+    if not match:
+        return None
+    old, new = match.groups()
+    before = previous or {}
+    if before.get("kind") not in ("single", "route", "daily", "farm") or old not in (
+            before.get("start"), before.get("end"), before.get("stage")):
+        raise ai.AdvisorError("原关卡与上一个目标不符，请写明完整目标。")
+    updated = dict(before)
+    for field in ("start", "end", "stage"):
+        if updated.get(field) == old:
+            updated[field] = new
+    return parse(json.dumps(updated))
+
+
+def verify_scope(text, previous, plan):
+    """核对模型提案。关卡精确比对，禁止把既有目标当成扩大范围的权限。"""
+    import unicodedata
+    if plan["kind"] == "ask":
+        return plan
+    before = previous or {}
+    s = unicodedata.normalize("NFKC", text).upper().strip()
+    if before.get("clarify"):
+        s = before["clarify"].upper() + " " + s
+    change = replace_stage(re.sub(r"\s+", "", s).rstrip("。.!"), before)
+    def require(ok):
+        if not ok:
+            raise ai.AdvisorError("回复与指令的关卡、模式或任务范围不符，请写明完整目标。未执行操作。")
+    if change:
+        require(plan == change)
+        return change
+    kind = plan["kind"]
+    if kind in ("device", "report"):
+        require(bool(re.search("设备|模拟器|连接|检测" if kind == "device" else "战报|报告|结果|记录|情况", s)))
+        return plan
+    if re.search(r"(取消|暂停|停止|不用打|先别|不要打|别打|别刷|暂不|不要执行|不要开|禁止)", s):
+        require(False)
+    seen = re.findall(CODE, s)
+    chapters = re.findall(r"第?(" + CHAPTER + r")章", s)
+    mode = {v for k, v in MODES.items() if k in s}
+    follow = bool(re.search(r"改|调整|换|还是|上次|只重试|预算|求稳|上限|再来|原来|继续|重试", s))
+    inherited = follow and before.get("kind") == kind and not seen and not chapters
+    if kind in ("single", "route"):
+        require(not re.search(r"不打|不要打|别开|只看|不执行|不用打|先别|暂时不|别推|不推", s))
+        require(not re.search("收菜|日常|托管|每天|每日|刷到|定时|仓库|养成|战报|同步", s))
+        target = "route" if kind == "route" else plan["mode"]
+        if mode:
+            require(mode == {target})
+        else:
+            require(inherited and target == ("route" if kind == "route" else before["mode"]))
+        if "chapter" in plan:
+            require(not seen)
+            require((not chapters and inherited and plan["chapter"] == before.get("chapter"))
+                    or (len(chapters) == 1 and chapter(chapters[0]) == plan["chapter"]))
+        else:
+            def stages(obj):
+                if "stage" in obj:
+                    return [obj["stage"]]
+                start, end = obj.get("start"), obj.get("end")
+                return [start, end] if end and end != start else [start]
+            require((seen and stages(plan) == seen) or (inherited and stages(plan) == stages(before)))
+            if len(seen) > 1:
+                between = s.split(seen[0], 1)[1].split(seen[1], 1)[0]
+                require(bool(re.fullmatch(r"\s*(?:一直)?(?:到|至|~|—|→)\s*", between)))
+        if kind == "route":
+            for key, default, pattern in (("budget", 90, r"(\d+)\s*(?:点)?理智|(?:预算|理智)[^\d,。]{0,8}(\d+)"),
+                                          ("retries", 1, r"(?:重试|再来|重打)[^\d,。]{0,5}(\d+)")):
+                values = [int(a or b) for a, b in re.findall(pattern, s)] if key == "budget" else [
+                    int(n) for n in re.findall(pattern, s)]
+                if key == "retries":
+                    if re.search("不重试|不准重试|不要重试", s):
+                        values = [0]
+                    elif re.search("(?:重试|再来|重打)(一|两|二)次", s):
+                        values = [1 if re.search("(?:重试|再来|重打)一次", s) else 2]
+                if values:
+                    require(plan[key] == min(values))
+                elif plan[key] > (before.get(key, default) if inherited else default):
+                    require(bool(re.search(r"改\D{0,3}" + str(plan[key]) + r"(?!\d)", s)))
+    elif kind in ("farm", "daily"):
+        require(not mode and not chapters and len(seen) <= 1)
+        require(bool(re.search("刷|收菜|托管|日常|作战|公招|招聘|基建|信用|购物|领奖|仓库|扫荡", s)) or inherited)
+        if seen:
+            require(seen == [plan["stage"]])
+        if plan["schedule"]:
+            require(not re.search(r"不定时|不托管|仅这次|只这次|今晚|下午|晚上|九点半|9点半|9:00\d|(?:九|9)点\d", s))
+            require((inherited and before.get("schedule")) or (
+                bool(re.search("每天|每日|定时", s)) and bool(re.search(r"(?<!\d)(?:0?9:00|0?9点|九点)", s))
+                and not re.search("晚|下午|不要|取消", s)))
+        if kind == "daily":
+            allowed = set(DEFAULT) if re.search("收菜|日常", s) else set()
+            if inherited:
+                allowed.update(before["tasks"])
+            for task, hint in (("Recruit","公招|招聘"), ("Infrast","基建|换班"), ("Mall","信用|购物"),
+                               ("Award","领奖|奖励"), ("Depot","仓库|库存"), ("Fight","作战|刷|扫荡|消耗理智|优先活动")):
+                if re.search(hint, s):
+                    allowed.add(task)
+                if re.search("(?:不|别|不要|跳过)(?:" + hint + ")", s):
+                    allowed.discard(task)
+            require(set(plan["tasks"]) <= allowed)
+            if "Fight" in plan["tasks"]:
+                wants_event = bool(re.search("优先刷?活动|刷活动", s))
+                if inherited and "活动" not in s:
+                    wants_event = before.get("event", False)
+                require(plan["event"] == wants_event)
+            require(not plan["stage"] or bool(seen) or (inherited and plan["stage"] == before["stage"]))
+        else:
+            require(plan["item"].upper() in s or (inherited and before["item"] == plan["item"]))
+            require(bool(re.search(r"(?<!\d)" + str(plan["count"]) + r"(?!\d)", s)) or (inherited and plan["count"] == before["count"]))
+        limits = re.findall(r"(\d+)\s*(?:局|次)", s)
+        if limits:
+            require(plan["limit"] <= min(map(int, limits)))
+        else:
+            default = 20 if kind == "farm" else 40
+            require(plan["limit"] <= (before.get("limit", default) if inherited else default))
+    elif kind == "sync":
+        require(not seen and not mode and bool(re.search("同步|扫描|识别", s)))
+    elif kind == "train":
+        require(not seen and not mode and (bool(re.search("养成|培养|升级|精|技能|专|规划", s)) or inherited))
+    return plan
 
 
 def local_plan(text, previous=None):
@@ -77,6 +213,9 @@ def local_plan(text, previous=None):
 
     main, *parts = s.split(",")
     before = previous or {}
+    change = replace_stage(s, before)
+    if change:
+        return change
     if before.get("kind") == "route":
         if re.fullmatch(r"(?:改成|改为)\d+理智", main) and not parts:
             main = "预算" + main
@@ -94,11 +233,11 @@ def local_plan(text, previous=None):
         opts = route_options(parts)
         if opts is not None:
             return checked(dict(kind="route", start=m[2], end=m[3] or "", **opts))
-    m = re.fullmatch(r"(?:推|打|打通)?第?(\d{1,2}|十七)章险地", main)
+    m = re.fullmatch(r"(?:推|打|打通)?第?(" + CHAPTER + r")章险地", main)
     if m:
         opts = route_options(parts)
         if opts is not None:
-            return checked(dict(kind="route", chapter=17 if m[1] == "十七" else int(m[1]), **opts))
+            return checked(dict(kind="route", chapter=chapter(m[1]), **opts))
     m = re.fullmatch(r"(?:打)?(普通|突袭|演习)?(" + STAGE + r")(普通|突袭|演习)?", s.upper())
     if m and bool(m[1]) != bool(m[3]):
         return checked(dict(kind="single", stage=m[2], mode={"普通":"Normal", "突袭":"Raid",
@@ -121,7 +260,7 @@ def plan_prompt(text, previous=None):
     fields = dict(message=text)
     if previous:
         fields["previous"] = previous
-    return PROMPT + "\n" + json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+    return ai.Instruction(PROMPT, json.dumps(fields, ensure_ascii=False, separators=(",", ":")))
 
 
 def request_plan(cfg, text, previous=None):
@@ -131,13 +270,7 @@ def request_plan(cfg, text, previous=None):
     if SECRET.search(text) or (cfg.key and len(cfg.key) >= 6 and cfg.key in text):
         raise ai.AdvisorError("消息疑似包含密钥，已拦截。请只在密钥框填写。")
     raw = ai.ask(cfg, plan_prompt(text, previous))
-    result = parse(raw)
-    if result["kind"] in ("route", "single"):
-        seen = re.findall(r"(?<![A-Z0-9-])\d{1,2}-\d{1,2}(?![A-Z0-9-])", text.upper())
-        stages = {result.get(k) for k in ("stage", "start", "end")}
-        if seen and not set(seen) <= stages:
-            raise ai.AdvisorError("回复中的关卡与指令不符，请核对编号。未执行操作。")
-    return result
+    return verify_scope(text, previous, parse(raw))
 
 
 def parse(raw):

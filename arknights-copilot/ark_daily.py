@@ -227,6 +227,8 @@ def render(state):
         label = LABEL.get(key.split(":")[0], key)
         lines.append(f"{row['time']}   {label}   {row['status']}    {row['note']}".rstrip())
     lines += state.get("messages", [])
+    if any("MiniTouch" in item for item in lines):
+        lines.append("MiniTouch 异常提示来自旧日志。请退出其他 MAA，运行本机设备 → 连接诊断。")
     if state.get("materials"):
         caption = "材料缺口估计（仓库扫描＋已识别掉落）" if state.get("estimated") else "材料缺口（本轮扫描时）"
         lines += ["", caption, state["materials"]]

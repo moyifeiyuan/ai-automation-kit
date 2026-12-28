@@ -2,6 +2,8 @@
 import hashlib
 import json
 import os
+import re
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -18,22 +20,26 @@ def counts(data):
     def valid(n):
         return type(n) is int and 0 <= n <= 100_000_000
 
+    def optional(row, key, default=0):
+        v = row.get(key)
+        return default if v is None else v
+
     try:
         u = data.get("usage") or data.get("usageMetadata") or {}
         if "prompt_tokens" in u:
             i, o = u["prompt_tokens"], u["completion_tokens"]
-            cached = u.get("prompt_cache_hit_tokens", (u.get("prompt_tokens_details") or {}).get("cached_tokens", 0))
-            thinking = (u.get("completion_tokens_details") or {}).get("reasoning_tokens", 0)
+            cached = optional(u, "prompt_cache_hit_tokens", optional(u.get("prompt_tokens_details") or {}, "cached_tokens"))
+            thinking = optional(u.get("completion_tokens_details") or {}, "reasoning_tokens")
             total = u.get("total_tokens", i + o)
         elif "input_tokens" in u:
-            cached = u.get("cache_read_input_tokens", 0)
-            i = u["input_tokens"] + cached + u.get("cache_creation_input_tokens", 0)
+            cached = optional(u, "cache_read_input_tokens")
+            i = u["input_tokens"] + cached + optional(u, "cache_creation_input_tokens")
             o, thinking = u["output_tokens"], 0
             total = i + o
         else:
             i, total = u["promptTokenCount"], u["totalTokenCount"]
             o = total - i
-            cached, thinking = u.get("cachedContentTokenCount", 0), u.get("thoughtsTokenCount", 0)
+            cached, thinking = optional(u, "cachedContentTokenCount"), optional(u, "thoughtsTokenCount")
         if (all(valid(n) for n in (i, o, cached, thinking, total)) and i > 0 and
                 cached <= i and total == i + o and thinking <= o):
             return i, o, cached, thinking
@@ -75,8 +81,18 @@ def today():
     return datetime.now().date().isoformat()
 
 
+def reserve_input(prompt):
+    # 只折算受控的静态提示词。用户文本和上一轮参数仍按 UTF-8 字节保守计入。
+    if isinstance(prompt, ai.Instruction):
+        fixed = sum((len(chunk) + 1) // 2 if chunk.isascii() and chunk.isalpha()
+                    else len(chunk) if re.fullmatch(r"[\u4e00-\u9fff]+", chunk)
+                    else len(chunk.encode()) for chunk in re.findall(r"[a-zA-Z]+|[\u4e00-\u9fff]+|.", prompt.system, re.S))
+        return fixed + len(prompt.user.encode()) + 64
+    return len(prompt.encode()) + 64
+
+
 def blank():
-    return dict(tokens=0, amount=0, unknown=0, estimated=0, calls=0, day=today(), values=[0]*4)
+    return dict(tokens=0, amount=0, unknown=0, estimated=0, calls=0, day=today(), values=[0]*4, pending={})
 
 
 def amount(row):
@@ -100,6 +116,10 @@ class Meter:
             if any(type(data[k]) is not int or data[k] < 0 for k in
                    ("tokens", "amount", "unknown", "estimated", "calls", "limit", "cap")):
                 raise ValueError
+            if not isinstance(data.setdefault("pending", {}), dict) or not isinstance(data["values"], list) or len(data["values"]) != 4:
+                raise ValueError
+            if any(type(n) is not int or n < 0 for n in data["values"]):
+                raise ValueError
             if data["day"] != today():
                 data.update(blank(), last=None)
             return data
@@ -112,13 +132,21 @@ class Meter:
         try:
             self.file.parent.mkdir(parents=True, exist_ok=True)
             with self.file.with_suffix(".lock").open("a+b") as lock:
-                if os.name == "nt":
-                    import msvcrt
-                    lock.seek(0)
-                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                deadline = time.monotonic() + 1
+                while True:
+                    try:
+                        if os.name == "nt":
+                            import msvcrt
+                            lock.seek(0)
+                            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                        else:
+                            import fcntl
+                            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except OSError:
+                        if time.monotonic() >= deadline:
+                            raise
+                        time.sleep(.02)
                 yield
         except OSError as e:
             raise ai.AdvisorError("用量文件正忙或不可写，请等待上次请求结束并检查目录权限。") from e
@@ -149,8 +177,8 @@ class Meter:
         with self.guard():
             state = self.read()
             price = rates(cfg, state)
-            # 用字节数加报文余量预留输入，限制输出。超时/缺 usage 保留预留值。
-            reserve = (len(prompt.encode("utf8")) + 64, maximum, 0, 0)
+            # 固定说明与用户输入分开估算，超时或缺少用量时保留预留值。
+            reserve = (reserve_input(prompt), maximum, 0, 0)
             if state["limit"] and state["tokens"] + sum(reserve) > state["limit"]:
                 raise ai.AdvisorError(f"今日 Token 余量不足以预留 {sum(reserve)}，未发送。可在「用量与预算」调整。")
             if state["cap"]:
@@ -159,25 +187,47 @@ class Meter:
                 if state["amount"] + cost(reserve, rates(cfg, state, True)) > state["cap"]:
                     raise ai.AdvisorError("今日金额预算不足以预留本次调用，未发送。可在「用量与预算」调整。")
 
-            def book(values, estimated):
-                i, o, hit, thinking = values
-                charge = cost(values, rates(cfg, state, True) if estimated else price) if price else 0
-                last = dict(tokens=i+o, values=values, amount=charge, unknown=int(price is None),
-                            estimated=int(estimated))
-                record = dict(state, calls=state["calls"]+1, last=last,
-                              values=[x+y for x, y in zip(state["values"], values)])
-                for k in ("tokens", "amount", "unknown", "estimated"):
-                    record[k] += last[k]
-                self.write(record)
-                self.local = False
+            day = state["day"]
+            ticket = os.urandom(12).hex()
+            row = self.entry(reserve, rates(cfg, state, True), True)
+            state["pending"][ticket] = row
+            self.add(state, row, 1)
+            self.write(state)
+            self.local = False
 
-            book(reserve, True)
-            try:
-                data = send()
-            except ai.Rejected:
-                self.write(state)
-                raise
-            actual = counts(data)
+        # HTTP 全程不持锁。只释放明确拒绝的请求，断线、崩溃或缺用量保留预留。
+        try:
+            result = send()
+        except ai.Rejected:
+            self.settle(day, ticket, None)
+            raise
+        actual = counts(result)
+        if actual is not None:
+            self.settle(day, ticket, self.entry(actual, price, False))
+        return result
+
+    @staticmethod
+    def entry(values, price, estimated):
+        return dict(tokens=sum(values[:2]), values=values, amount=cost(values, price) if price else 0,
+                    unknown=int(price is None), estimated=int(estimated))
+
+    @staticmethod
+    def add(state, row, sign):
+        state["calls"] += sign
+        state["values"] = [a+b*sign for a, b in zip(state["values"], row["values"])]
+        for key in ("tokens", "amount", "unknown", "estimated"):
+            state[key] += row[key] * sign
+
+    def settle(self, day, ticket, actual):
+        with self.guard():
+            state = self.read()
+            if day != state["day"]:
+                return
+            pending = state["pending"].pop(ticket, None)
+            if pending is None:
+                return
+            self.add(state, pending, -1)
             if actual is not None:
-                book(actual, False)
-            return data
+                self.add(state, actual, 1)
+                state["last"] = actual
+            self.write(state)

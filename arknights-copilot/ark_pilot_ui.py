@@ -10,14 +10,12 @@ import ark_discover as discover
 import ark_jobs as jobs
 import ark_materials as mats
 import ark_pilot as pilot
-import ark_schedule
 
 
 class Assistant:
     def __init__(self, a, page, u):
         self.app, self.u = a, u
         self.previous = self.connected = self.next_action = None
-        self.auto_costs = {}
         self.input = tk.StringVar()
         pane = u.card(page)
         top = u.frame(pane)
@@ -85,10 +83,6 @@ class Assistant:
 
     def device_changed(self, *_):
         self.action()
-        for name, old in self.auto_costs.items():
-            if self.app.costs[name].get() == old:
-                self.app.costs[name].set("")
-        self.auto_costs.clear()
 
     def write(self, msg, me=False, warning=False):
         self.log.config(state="normal")
@@ -337,22 +331,13 @@ class Assistant:
                 def apply_daily():
                     if a.device_config() != device:
                         raise ValueError("设备已更改，请重新生成计划。")
-                    panel = a.daily
-                    for t, var in panel.tasks.items():
-                        var.set(t in tasks)
-                    panel.limit.set(str(p["limit"]))
-                    panel.stage.set(p["stage"])
-                    panel.event.set(p["event"])
-                    panel.monitor.set(p["enabled"])
-                    panel.text.delete("1.0", "end")
-                    panel.text.insert("1.0", p["targets"])
-                    a.show("智能日常")
-                    panel.preview()
-                    if p["enabled"]:
-                        if panel.save() and not ark_schedule.MARKER.exists():
-                            panel.manage()
+                    draft = dict(p, tasks=tasks)
+                    if not draft["event"]:
+                        draft.pop("event")
+                    if draft["enabled"]:
+                        a.daily.manage(draft)
                     else:
-                        panel.start()
+                        a.daily.start(draft)
                 self.action("核对托管" if p["enabled"] else "核对日常", apply_daily)
                 return
             roster = self.roster()
@@ -380,11 +365,9 @@ class Assistant:
             else:
                 first, last = plan["start"], plan["end"] or plan["start"]
             costs = pilot.reserve_costs(roster, a.daily.catalog, jobs.COSTS)
-            estimated = costs.copy()
             for name, field in a.costs.items():
                 value = field.get().strip()
-                if value and self.auto_costs.get(name) != value:
-                    estimated.pop(name, None)
+                if value:
                     costs[name] = value
             note = f"{first} 至 {last} 险地 · {goal} · 每关重试上限 {plan['retries']}，预算 {plan['budget']} 理智。"
             note += "\n" + ("后备首次费用待核对 · " + "、".join(n + v for n, v in costs.items())
@@ -396,19 +379,13 @@ class Assistant:
             def queue():
                 if a.device_config() != device:
                     raise ValueError("设备已更改，请重新核对。")
-                a.stage.set(first)
+                a.route_first.set(first)
                 a.route_end.set(last)
                 a.retries.set(str(plan["retries"]))
                 a.budget.set(str(plan["budget"]))
-                self.auto_costs = estimated
-                a.pool.set(bool(costs))
-                a.smart.set(True)
-                for name, field in a.costs.items():
-                    field.set(costs.get(name, ""))
-                if not costs:
-                    a.observe.set(False)
                 a.show("连续推关")
-                a.prepare_route(False, goal)
+                a.prepare_route(False, goal, dict(pool=bool(costs), smart=True,
+                    rescue=[[n, v] for n, v in costs.items()], observe=bool(costs) and a.observe.get()))
             self.action("预检险地", queue)
         except Exception as exc:
             self.write(str(exc)[:260], warning=True)
@@ -438,7 +415,7 @@ class Assistant:
         title = f"{name} · 精{target[0]} {target[1]}级 · 技能{target[2]}级"
         if wanted:
             title += f" · S{skill} 专{wanted}"
-        if None in current or (wanted and owned is None) or not panel.catalog:
+        if None in current or (wanted and owned is None) or not panel.catalog or not (Path(panel.catalog) / "character.json").is_file():
             self.write(title + "\n目标已填好。缺少的当前练度或本地资料需要补齐。只计算材料，不会直接养成。")
             def fields(nums):
                 return " ".join("?" if x is None else str(x) for x in nums)

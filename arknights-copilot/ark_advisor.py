@@ -102,6 +102,14 @@ def beijing(host):
         r"[a-zA-Z0-9-]+\.cn-beijing\.maas\.aliyuncs\.com", host or ""))
 
 
+class Instruction(str):
+    """保留可读的提示文本，同时明确区分协议指令和不受信任的输入。"""
+    def __new__(cls, system, user):
+        obj = super().__new__(cls, system + "\n" + user)
+        obj.system, obj.user = system, user
+        return obj
+
+
 def payload(cfg, prompt):
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     if cfg.protocol == "gemini":
@@ -133,6 +141,21 @@ def payload(cfg, prompt):
         data["max_completion_tokens" if host == "api.openai.com" else "max_tokens"] = cap
     elif cfg.protocol == "gemini":
         data["generationConfig"] = {"maxOutputTokens": 1024}
+    if isinstance(prompt, Instruction):
+        if cfg.protocol == "gemini":
+            data["systemInstruction"] = {"parts": [{"text": prompt.system}]}
+            data["contents"][0]["parts"][0]["text"] = prompt.user
+        else:
+            data["messages"][0]["content"] = prompt.user
+            if cfg.protocol == "messages":
+                data["system"] = prompt.system
+            else:
+                data["messages"].insert(0, {"role": "system", "content": prompt.system})
+        if data.get("thinking") == {"type": "disabled"} or data.get("enable_thinking") is False:
+            data["max_tokens"] = 256
+    elif prompt in ("连接测试，请只回复 OK。", "只回复 OK。") and (
+            "thinking" in data or "enable_thinking" in data):
+        data["max_tokens"] = 32
     return headers, json.dumps(data, ensure_ascii=False).encode("utf-8")
 
 

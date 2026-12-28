@@ -37,7 +37,7 @@ MINT = "#60E0BE"
 PANEL = "#E4ECF7"
 FONT = "Microsoft YaHei UI"
 SETTINGS = jobs.HOME / "device.json"
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 
 
 def sample_rows():
@@ -152,11 +152,19 @@ def launch_worker(job, status, stop):
                 except (OSError, ValueError):
                     pass
         if not (folder / "output.json").is_file():
+            if job.get("task") in ("daily", "diagnose", "scan", "run"):
+                raise ValueError(f"本地进程意外结束（{proc.returncode}）。请核对游戏和消耗，退出其他 MAA 后运行「连接诊断」。")
             raise ValueError(f"本地进程意外结束（{proc.returncode}），请检查 MAA、运行库和安装目录。")
-        result = read_json(folder / "output.json")
-        if "error" in result:
-            raise ValueError(result["error"])
-        return result
+        return worker_result(read_json(folder / "output.json"))
+
+
+def worker_result(result):
+    # 日常任务自带 ok/error 字段，失败时仍需保留掉落、局数等证据。
+    if not isinstance(result, dict):
+        raise ValueError("本地任务没有返回有效结果。")
+    if "error" in result and type(result.get("ok")) is not bool:
+        raise ValueError(result["error"] or "本地进程返回未知错误。")
+    return result
 
 
 class App:
@@ -209,6 +217,7 @@ class App:
         self.observe = tk.BooleanVar()
         self.smart = tk.BooleanVar()
         self.pool = tk.BooleanVar()
+        self.route_first = tk.StringVar(value=self.stage.get())
         self.route_end = tk.StringVar()
         self.retries = tk.StringVar(value="1")
         self.budget = tk.StringVar(value="90")
@@ -317,7 +326,7 @@ class App:
             v.trace_add("write", self.invalidate_plan)
         for v in (self.provider, self.key, self.base, self.model, self.goal, self.direct):
             v.trace_add("write", self.invalidate_advice)
-        for v in (self.stage, self.route_end, self.retries, self.budget, *self.device.values(),
+        for v in (self.route_first, self.route_end, self.retries, self.budget, *self.device.values(),
                   *self.costs.values(), self.observe, self.pool, self.smart):
             v.trace_add("write", self.route_invalidate)
         self.show("小白助手")
@@ -527,9 +536,13 @@ class App:
         button(bar, "保存设备", self.save_device, True).pack(side="left")
         button(bar, "离线自检", lambda: self.device_task("probe")).pack(side="left", padx=9)
         button(bar, "扫描干员", lambda: self.device_task("scan")).pack(side="left")
+        button(bar, "连接诊断", lambda: self.device_task("diagnose")).pack(side="left", padx=9)
         button(bar, "打开数据目录", lambda: os.startfile(jobs.HOME)).pack(side="right")
         pane = card(page)
-        label(pane, "第一次使用", 11, INK, True).pack(anchor="w")
+        heading = frame(pane)
+        heading.pack(fill="x")
+        label(heading, "第一次使用", 11, INK, True).pack(side="left")
+        button(heading, "返回作战台", lambda: self.show("单关作战")).pack(side="right")
         label(
             pane,
             "1    自动读取 MAA 的连接配置和本机在线设备。多开时从地址列表选择，核对后保存。\n2    没识别到？选含 MaaCore.dll 和 resource 的目录再点自动识别，也可以手动填。\n3    简中官服游戏停在首页，关闭其他自动化任务，扫描干员或导入自己的 operbox.json。\n4    回到单关作战。可以用作业站查询，也可以一次导入多份完整作业。",
@@ -538,7 +551,6 @@ class App:
             justify="left",
             wraplength=685,
         ).pack(anchor="w", pady=(8, 3))
-        button(page, "返回作战台", lambda: self.show("单关作战")).pack(anchor="e")
 
     def rescue_page(self, page):
         pane = card(page)
@@ -587,7 +599,7 @@ class App:
         pane = card(page)
         line = frame(pane)
         line.pack(fill="x")
-        for text, var, width in (("起始关", self.stage, 8), ("结束关", self.route_end, 8),
+        for text, var, width in (("起始关", self.route_first, 8), ("结束关", self.route_end, 8),
                                  ("每关重试", self.retries, 3), ("理智上限", self.budget, 5)):
             label(line, text, 10, SUB).pack(side="left", padx=(0, 5))
             widget = combo(line, var, ("0", "1", "2"), 3) if var is self.retries else entry(line, var, width=width)
@@ -630,7 +642,7 @@ class App:
     def route_settings(self):
         if not self.budget.get().strip().isascii() or not self.budget.get().strip().isdigit():
             raise ValueError("请输入 1 到 999 的整数理智上限。")
-        settings = dict(self.inputs("Adverse"), end=self.route_end.get().strip(),
+        settings = dict(self.inputs("Adverse"), code=self.route_first.get().strip().upper(), end=self.route_end.get().strip(),
                         retries=int(self.retries.get()), budget=int(self.budget.get()))
         route.limits(settings["retries"], settings["budget"])
         route.stages(settings["code"], settings["end"])
@@ -658,11 +670,12 @@ class App:
             callback(data)
         self.submit("正在处理险地队列…", background, finished, local=True)
 
-    def prepare_route(self, files, goal=None):
+    def prepare_route(self, files, goal=None, overrides=None):
         if self.busy_check():
             return
         try:
-            settings = self.route_settings()
+            baseline = self.route_settings()
+            settings = dict(baseline, **(overrides or {}))
         except ValueError as e:
             messagebox.showwarning("请检查队列", str(e))
             return
@@ -677,7 +690,7 @@ class App:
         self.route_write("逐关加载本机 MaaCore 预检。不会开战。")
         def ready(queue):
             try:
-                same = self.route_settings() == settings
+                same = self.route_settings() == baseline
             except ValueError:
                 same = False
             if not same:
@@ -687,6 +700,7 @@ class App:
             if goal:
                 for _, rows in queue:
                     rows.sort(key=lambda r: pilot.rank(r, goal))
+            self.route_baseline = baseline
             self.route_data = settings, queue
             lines = []
             for code, rows in queue:
@@ -697,6 +711,8 @@ class App:
                     if row["notes"]:
                         lines.append(row["notes"])
                 lines.append("")
+            if overrides:
+                lines.insert(0, "本次队列独立启用适配技能与后备策略，单关设置保持不变。")
             self.route_write("\n".join(lines))
             self.route_start.config(state="normal")
             self.status.set(f"{len(queue)} 关预检通过，请检查阵容、后备和技能后再开战。")
@@ -706,7 +722,7 @@ class App:
         if self.busy_check() or not self.route_data:
             return
         settings, queue = self.route_data
-        if settings != self.route_settings():
+        if self.route_baseline != self.route_settings():
             self.route_invalidate()
             return
         count = sum(min(len(rows), settings["retries"] + 1) for _, rows in queue)
@@ -955,6 +971,11 @@ class App:
 
     def device_task(self, kind):
         if self.busy_check():
+            return
+        if kind == "diagnose" and not messagebox.askyesno(
+            "连接诊断", "确认本机 MAA 和 ADB 路径可信，退出 MAA，并让游戏停在首页。"
+            "将连接模拟器检查画面和触控配置，不发送点击，不开战。继续吗？", default="no"
+        ):
             return
         if kind == "scan" and not messagebox.askyesno(
             "扫描干员", "请将游戏停在首页。扫描会操作模拟器，成功后替换桌面版的干员库。继续吗？"

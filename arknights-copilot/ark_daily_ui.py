@@ -33,7 +33,10 @@ class Panel:
         line = ui.frame(pane)
         line.pack(fill="x", pady=(8, 0))
         ui.label(line, "日常关卡", 10, ui.SUB).pack(side="left")
-        ui.entry(line, self.stage, width=9).pack(side="left", padx=8)
+        self.stage_input = ui.entry(line, self.stage, width=9)
+        self.stage_input.pack(side="left", padx=8)
+        self.event.trace_add("write", self.stage_enabled)
+        self.stage_enabled()
         tk.Checkbutton(line, text="优先活动", variable=self.event, font=(ui.FONT, 9), bg="white").pack(side="left")
         ui.label(line, "每日上限", 10, ui.SUB).pack(side="left", padx=(16, 6))
         ui.entry(line, self.limit, width=4).pack(side="left")
@@ -76,9 +79,14 @@ class Panel:
         values = self.app.device_config()
         return values if values.get("maa") else self.configured
 
+    def stage_enabled(self, *_):
+        self.stage_input.configure(state="disabled" if self.event.get() else "normal")
+        if self.event.get():
+            self.tasks["Fight"].set(True)
+
     def profile(self):
         p = dict(tasks=[k for k, v in self.tasks.items() if v.get()], device=self.device(),
-                 stage=self.stage.get().strip(), limit=int(self.limit.get()), catalog=self.catalog,
+                 stage="" if self.event.get() else self.stage.get().strip(), limit=int(self.limit.get()), catalog=self.catalog,
                  targets=self.text.get("1.0", "end").strip(), enabled=self.monitor.get())
         if self.event.get():
             p["event"] = True
@@ -99,15 +107,26 @@ class Panel:
         except Exception as exc:
             self.write(str(exc))
 
-    def save(self):
+    def save(self, proposal=None):
         try:
-            p = self.profile()
+            p = self.profile() if proposal is None else proposal
+            d.build(p)
             if p.get("enabled") and p != self.saved:
                 if not messagebox.askyesno("更改托管计划", "保存后，已安装的定时将使用这些设置，可能消耗理智、信用、无人机和招聘许可。确认更改？", default="no"):
                     return
             d.BASE.mkdir(exist_ok=True, parents=True)
             d.ark.save(d.PROFILE, p)
             self.saved = p
+            if proposal is not None:
+                for name, var in self.tasks.items():
+                    var.set(name in p["tasks"])
+                self.stage.set(p["stage"])
+                self.limit.set(str(p["limit"]))
+                self.event.set(p.get("event", False))
+                self.monitor.set(p["enabled"])
+                self.text.delete("1.0", "end")
+                self.text.insert("1.0", p["targets"])
+                self.app.show("智能日常")
             self.app.status.set("已保存本机计划。当天开始后修改的目标下次生效。")
             self.preview()
             return True
@@ -137,19 +156,21 @@ class Panel:
         except Exception as exc:
             self.write("请核对设备、关卡和目标。\n" + str(exc))
 
-    def manage(self):
+    def manage(self, proposal=None):
         if self.app.busy_check():
             return
         try:
             if ark_schedule.MARKER.exists():
+                if proposal is not None:
+                    return self.save(proposal)
                 info = d.read(ark_schedule.MARKER)
                 prep = "08:57 提前准备，" if info.get("external") or ark_schedule.PREP in info["tasks"] else ""
                 if messagebox.askyesno("管理日常定时", f"当前已安装，{prep}09:00 开打。\n\n要移除小白定时，并恢复安装时停用的 MAA 定时吗？", default="no"):
                     ark_schedule.uninstall()
                     self.write("已移除定时，已恢复原有的 MAA 09:00 开关。")
                 return
-            p = self.profile()
-            if p != self.saved or not p.get("enabled"):
+            p = self.profile() if proposal is None else proposal
+            if (proposal is None and p != self.saved) or not p.get("enabled"):
                 raise ValueError("请先勾选允许定时执行并保存日常。")
             index = ""
             if (Path(p["device"]["adb"]).parent / "MuMuManager.exe").is_file():
@@ -161,6 +182,8 @@ class Panel:
             if messagebox.askyesno("安装小白定时", "退出 MAA 后继续。小白会备份配置并关闭 MAA 的 09:00 定时，创建当前用户的 Windows 任务。\n"
                                    + ("08:57 启动 MuMu 实例 " + index + "，" if index else "请自行提前启动模拟器，")
                                    + "每天 09:00 执行已保存计划，错过后登录补跑。可能消耗理智、信用、无人机和招聘许可。是否安装？", default="no"):
+                if proposal is not None and not self.save(proposal):
+                    return
                 ark_schedule.install(p, sys.executable, index)
                 self.write("已安装小白 09:00 定时。移动程序前请先移除定时。")
         except Exception as exc:
@@ -172,11 +195,11 @@ class Panel:
             (d.BASE / "stop").touch()
             self.app.status.set("已请求停止本轮日常，下一次定时不受影响。")
 
-    def start(self):
+    def start(self, proposal=None):
         if self.app.busy_check():
             return
         try:
-            p = self.profile()
+            p = self.profile() if proposal is None else proposal
             steps, plans, goals = d.build(p)
             q = " → ".join(d.LABEL[k] for k in steps)
             if "Fight" in steps:
@@ -190,6 +213,8 @@ class Panel:
         except Exception as exc:
             messagebox.showwarning("请核对设置", str(exc))
             return
+        if proposal is not None:
+            self.app.show("智能日常")
         def work():
             return d.supervise(p, self.ui.launch_worker, lambda s: self.app.events.put(
                 (self.app.sequence, "progress", s)), self.app.stop)

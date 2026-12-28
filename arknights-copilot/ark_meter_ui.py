@@ -81,7 +81,10 @@ def panel(app, ui):
     line("当前模型单价    ·    " + (cfg.model[:42] if cfg.model else "请先指定模型"), True)
     custom = met.price_id(cfg) in data["prices"]
     if rates:
-        line(("自填" if custom else "内置估算") + "（元 / 百万 Token）    输入 %.3f    输出 %.3f    缓存 %.3f"
+        source = "自填" if custom else "内置估算"
+        if not custom and urlsplit(cfg.base).hostname == "api.deepseek.com":
+            source += " · 高峰 2×" if met.peak_time() else " · 空闲"
+        line(source + "（元 / 百万 Token）    输入 %.3f    输出 %.3f    缓存 %.3f"
              % tuple(x/1000 for x in rates), color="#127062")
     else:
         line("无内置单价。启用金额上限前需先填单价，免费本机服务可填三个 0。", color="#A14C16")
@@ -127,7 +130,16 @@ def review(app, folder):
         return
 
     def ready(text):
-        messagebox.showinfo("AI 复盘 · " + cfg.model, text[:600])
+        from tkinter.scrolledtext import ScrolledText
+        win = tk.Toplevel(app.root)
+        win.transient(app.root)
+        win.title("AI 复盘 · " + cfg.model)
+        result = ScrolledText(win, width=64, height=16, wrap="char", padx=14, pady=12,
+                              font=("Microsoft YaHei UI", 11), spacing2=4)
+        result.insert("1.0", text)
+        result.config(state="disabled")
+        result.pack(fill="both", expand=True)
+        result.focus_set()
         app.status.set("复盘完成，原队列未改动。")
 
     app.submit("正在分析最近一次队列中的失败记录…", lambda: ai.ask(cfg, prompt), ready)

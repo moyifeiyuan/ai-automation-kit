@@ -70,6 +70,16 @@ def plan_text(goals, stock):
 
 def inventory(value):
     stock = value.get("data")
+    # 某些 MaaCore 版本在 DepotInfo 中返回 JSON 字符串；缓存中则是对象。
+    if isinstance(stock, str):
+        def unique(items):
+            if len(dict(items)) != len(items):
+                raise ValueError("仓库返回了重复物品，暂停刷取。")
+            return dict(items)
+        try:
+            stock = json.loads(stock, object_pairs_hook=unique)
+        except (json.JSONDecodeError, RecursionError) as exc:
+            raise ValueError("无法解析仓库识别结果，暂停刷取。") from exc
     if value.get("done") is not True or not isinstance(stock, dict) or not stock or any(
         not isinstance(i, str) or type(q) is not int or q < 0 for i, q in stock.items()
     ):

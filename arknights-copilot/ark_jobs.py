@@ -32,7 +32,7 @@ def setup(job):
     ark.WORK.mkdir(exist_ok=True, parents=True)
     ark.BOX = Path(job.get("box") or BOX)
     ark.Maa.binding = staticmethod(native_binding)
-    if job["task"] in ("scan", "run") or (job["task"] == "daily" and not job.get("offline")):
+    if job["task"] in ("scan", "run", "diagnose") or (job["task"] == "daily" and not job.get("offline")):
         adb = Path(job["adb"])
         addr = job["address"]
         if not adb.is_absolute() or not adb.is_file() or not adb.name.lower().endswith("adb.exe"):
@@ -292,6 +292,26 @@ def execute(job, progress):
     if task == "daily":
         import ark_daily
         return ark_daily.single(job, progress)
+    if task == "diagnose":
+        import ark_daily
+        import cv2
+        import numpy as np
+        if ark_daily.maa_running():
+            raise ValueError("请退出 MAA，避免同时连接。")
+        progress("正在检查 ADB、游戏前台和模拟器画面")
+        png = subprocess.check_output([ark.ADB, "-s", ark.ADDRESS, "exec-out", "screencap", "-p"],
+                                      timeout=12, creationflags=subprocess.CREATE_NO_WINDOW)
+        im = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR) if png else None
+        if im is None or im.std() < 2:
+            raise ValueError("未取得有效画面，请等游戏完成加载并检查模拟器渲染设置。")
+        h, w = im.shape[:2]
+        if abs(w/h-16/9) > .015:
+            raise ValueError(f"当前分辨率 {w}×{h}，请改为 16:9 横屏再测试。")
+        progress("正在测试 MaaTouch 连接，不发送点击")
+        core = ark.Maa(touch="maatouch")
+        if not any(msg == 2 and data.get("what") == "Connected" for msg, data in core.events):
+            raise ValueError("未确认 MaaCore 连接回调。请检查端口或重启模拟器。")
+        return {"info": f"国服前台 · ADB 截图 {w}×{h} · MaaTouch 连接成功（未点击）"}
     if task == "probe":
         from rapidocr_onnxruntime import RapidOCR
 
@@ -321,7 +341,7 @@ def worker(folder):
         # 子进程接收本地作业配置，API 地址、模型、密钥与模型回复不进入任务文件。
         with redirect_stdout(io.StringIO()):
             job = json.loads((folder / "input.json").read_text("utf-8"))
-            if job["task"] in ("run", "scan"):
+            if job["task"] in ("run", "scan", "diagnose"):
                 import ark_daily
                 with ark_daily.lease():
                     result = execute(job, progress)

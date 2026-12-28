@@ -1,8 +1,10 @@
 # 小白值班记 02–04 · 小白方舟助手
 
-**[下载小白方舟助手 · Windows x64](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.2.2)** · [1.0.0 升级补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.2.2/XiaobaiArk-v1.2.2-patch-windows-x64.zip) · [使用与更新说明](DESKTOP.md)
+**[下载小白方舟助手 · Windows x64](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.2.3)** · [1.0.0 升级补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.2.3/XiaobaiArk-v1.2.3-patch-windows-x64.zip) · [使用与更新说明](DESKTOP.md)
 
 首次使用选完整包。1.0.1 及以后版本点左下角「检查更新」。1.0.0 用户退出助手，将补丁解压到原 EXE 所在目录，保留原来的 `_internal`。
+
+**[1.2.3 稳定性更新](DESKTOP.md)**　修复日常任务成功却被判失败、部分仓库回调无法读取、停止等待后预算锁冲突等问题。增加设备连接诊断、关卡与定时范围核对。升级后请先核对原定时计划，确认任务和每日上限符合预期。
 
 **[1.2.2 用量与预算](DESKTOP.md)**　先点首页示例再发送，无需连接模型。常用指令本机处理，复杂请求才调用已连接的模型。右下角可看输入、输出、缓存、思考与估算金额，设置每日 Token 和费用上限。
 
