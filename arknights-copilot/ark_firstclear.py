@@ -103,12 +103,19 @@ def stuck(events, elapsed=0):
     return elapsed >= 90
 
 
+def python_binding():
+    if not (MAA_DIR/'Python/asst/asst.py').is_file():
+        raise RuntimeError('请设置 MAA_DIR 并准备版本匹配的 Python/asst')
+    from asst.asst import Asst
+    from asst.utils import InstanceOptionType
+    return Asst, InstanceOptionType.touch_type
+
+
 class Maa:
+    binding = staticmethod(python_binding)
+
     def __init__(self, offline=False, work=None):
-        if not (MAA_DIR/'Python/asst/asst.py').is_file():
-            raise RuntimeError('请设置 MAA_DIR 并准备版本匹配的 Python/asst')
-        from asst.asst import Asst
-        from asst.utils import InstanceOptionType
+        Asst, touch_type = self.binding()
         self.events = []
         self.changed = threading.Event()
         self.offline = offline
@@ -136,7 +143,7 @@ class Maa:
             raise RuntimeError('MAA 资源加载失败')
         self.a = Asst(callback=cb)
         if not offline:
-            self.a.set_instance_option(InstanceOptionType.touch_type, 'maatouch')
+            self.a.set_instance_option(touch_type, 'maatouch')
             if not self.a.connect(ADB, ADDRESS):
                 raise RuntimeError('MAA 连不上模拟器 ' + ADDRESS)
 

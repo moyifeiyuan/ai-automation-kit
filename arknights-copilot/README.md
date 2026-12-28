@@ -1,5 +1,9 @@
 # 小白值班记 02–03 · 明日方舟单关助手
 
+**[下载小白方舟助手 · Windows x64](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.0.0)** · [桌面版使用说明](DESKTOP.md)
+
+完整解压后双击 `XiaobaiArk.exe`。在「模型服务」里点选 DeepSeek、Kimi 或 Qwen，填入自己的 API Key。通过「试用示例」即可体验 AI 选作业。实际打关还需要本机 MAA 和 ADB。下方的 Python 安装步骤适用于命令行版。
+
 **[新增预防补位与只观察模式](ASSIST.md)**。第 17 章的 8 个险地关卡可按主力掉血情况派医疗、重装或快速复活干员。默认只预览。原有的 `--bench` 仍只把后备编进队伍。
 
 **从第三期来的朋友先看 [17-8 险地使用说明](EP03.md)。** 新增 `ark_adverse.py`，支持对已有作业增加地面干员、设置就绪即开、带后备，以及从险地详情页核对首通后启动一局。另有路障冷却离线复核工具。先按下方“准备”安装依赖，再运行 `box` 扫描自己的干员。

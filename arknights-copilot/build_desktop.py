@@ -1,0 +1,126 @@
+"""在独立的 Windows x64 构建环境运行，产物只包含程序、依赖和说明。"""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from importlib import metadata
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+NAME = "XiaobaiArk"
+PY = Path(sys.base_prefix)
+
+
+def freeze(out):
+    # 一些 Windows Python 3.13 虚拟环境不会自动找到 Tcl。
+    for name in ("tcl", "tk"):
+        lib = PY / "tcl" / f"{name}8.6"
+        if lib.is_dir():
+            os.environ[name.upper() + "_LIBRARY"] = str(lib)
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "PyInstaller",
+            "--clean",
+            "--onedir",
+            "--windowed",
+            "--noupx",
+            "--name",
+            NAME,
+            "--specpath",
+            str(out),
+            "--workpath",
+            str(out / "work"),
+            "--distpath",
+            str(out / "dist"),
+            # RapidOCR 1.2.3 uses short imports for the three components named in config.yaml.
+            "--paths",
+            str(metadata.distribution("rapidocr-onnxruntime").locate_file("rapidocr_onnxruntime")),
+            "--hidden-import",
+            "ch_ppocr_v3_det",
+            "--hidden-import",
+            "ch_ppocr_v3_rec",
+            "--hidden-import",
+            "ch_ppocr_v2_cls",
+            "--collect-data",
+            "rapidocr_onnxruntime",
+            "--collect-binaries",
+            "onnxruntime",
+            "--hidden-import",
+            "ctypes.util",
+            "--hidden-import",
+            "PIL.ImageTk",
+            str(ROOT / "ark_desktop.py"),
+        ],
+        cwd=ROOT,
+        check=True,
+    )
+
+
+def notices(app):
+    folder = app / "licenses"
+    folder.mkdir(exist_ok=True)
+    shutil.copyfile(PY / "LICENSE.txt", folder / "CPython.txt")
+    for tcl in ("tcl8.6", "tk8.6"):
+        license_file = PY / "tcl" / tcl / "license.terms"
+        if license_file.exists():
+            shutil.copyfile(license_file, folder / (tcl + ".txt"))
+    versions = {}
+    for dep in metadata.distributions():
+        name = dep.metadata["Name"]
+        if name.lower() in ("pip", "setuptools", "wheel"):
+            continue
+        versions[name] = dep.version
+        for n, file in enumerate(dep.files or []):
+            if not file.name.lower().startswith(("license", "copying", "notice", "thirdpartynotices")):
+                continue
+            src = Path(dep.locate_file(file))
+            if src.is_file() and src.suffix not in (".py", ".pyc"):
+                shutil.copyfile(src, folder / f"{name}_{n}_{file.name}")
+    # RapidOCR 1.2.3 carries Apache-2.0 metadata but its wheel omits the license text.
+    shutil.copyfile(next(folder.glob("packaging_*_LICENSE.APACHE")), folder / "RapidOCR-Apache-2.0.txt")
+    (folder / "versions.json").write_text(
+        json.dumps(versions, indent=2, sort_keys=True), encoding="utf-8"
+    )
+
+
+def package(out):
+    app = out / "dist" / NAME
+    if not (app / ("XiaobaiArk.exe")).is_file():
+        raise FileNotFoundError("请先运行构建。")
+    notices(app)
+    for name in ("DESKTOP.md", "ASSIST.md", "EP03.md", "README.md", "LICENSE"):
+        shutil.copyfile(ROOT / name, app / name)
+    (app / "先读我.txt").write_text(
+        "请完整解压，保留 _internal 文件夹，双击 XiaobaiArk.exe。\n"
+        "点模型服务，选择 DeepSeek、Kimi 或通义千问，填自己的 API Key 后测试连接。\n"
+        "返回单关作战，点试用示例，再点 AI 推荐。API 调用可能计费。\n"
+        "操作游戏需要本机 MAA 和 ADB，详细步骤请用记事本打开 DESKTOP.md。\n",
+        encoding="utf-8-sig",
+    )
+    version = re.search(
+        r'^VERSION = "([0-9.]+)"', (ROOT / "ark_desktop.py").read_text("utf-8"), re.MULTILINE
+    )[1]
+    archive = Path(
+        shutil.make_archive(str(out / f"{NAME}-v{version}-windows-x64"), "zip", app.parent, NAME)
+    )
+    with archive.open("rb") as stream:
+        checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+    archive.with_suffix(".zip.sha256").write_text(checksum + "  " + archive.name + "\n", encoding="ascii")
+    print(archive, checksum)
+
+
+if __name__ == "__main__":
+    if os.name != "nt" or sys.maxsize < 2**32:
+        sys.exit("需要 64 位 Windows Python。")
+    target = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "build-desktop"
+    target.mkdir(parents=True, exist_ok=True)
+    if "--package-only" not in sys.argv:
+        freeze(target)
+    if "--freeze-only" not in sys.argv:
+        package(target)

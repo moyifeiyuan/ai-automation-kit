@@ -9,3 +9,6 @@ operbox.json
 *.mp4
 *.json
 v2data/
+build-desktop/
+*.spec
+.env
