@@ -114,7 +114,7 @@ def python_binding():
 class Maa:
     binding = staticmethod(python_binding)
 
-    def __init__(self, offline=False, work=None):
+    def __init__(self, offline=False, work=None, touch='maatouch'):
         Asst, touch_type = self.binding()
         self.events = []
         self.changed = threading.Event()
@@ -143,7 +143,7 @@ class Maa:
             raise RuntimeError('MAA 资源加载失败')
         self.a = Asst(callback=cb)
         if not offline:
-            self.a.set_instance_option(touch_type, 'maatouch')
+            self.a.set_instance_option(touch_type, touch)
             if not self.a.connect(ADB, ADDRESS):
                 raise RuntimeError('MAA 连不上模拟器 ' + ADDRESS)
 

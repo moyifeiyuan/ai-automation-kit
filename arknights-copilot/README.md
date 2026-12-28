@@ -1,8 +1,10 @@
 # 小白值班记 02–04 · 小白方舟助手
 
-**[下载小白方舟助手 · Windows x64](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.1.0)** · [1.0.0 升级补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.1.0/XiaobaiArk-v1.1.0-patch-windows-x64.zip) · [使用与更新说明](DESKTOP.md)
+**[下载小白方舟助手 · Windows x64](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.2.0)** · [1.0.0 升级补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.2.0/XiaobaiArk-v1.2.0-patch-windows-x64.zip) · [使用与更新说明](DESKTOP.md)
 
-首次使用选完整包。1.0.1 和 1.0.2 用户点左下角「检查更新」。1.0.0 用户退出助手，将补丁解压到原 EXE 所在目录，保留原来的 `_internal`。
+首次使用选完整包。1.0.1 及以后版本点左下角「检查更新」。1.0.0 用户退出助手，将补丁解压到原 EXE 所在目录，保留原来的 `_internal`。
+
+**[1.2.0 智能日常](DESKTOP.md)**　可选 08:57 准备 MuMu、09:00 托管，记录断点并生成本地战报。可按目标库存规划材料，按指定关卡刷取。公招、购物和作战结果不明时不重复消费。运行前请核对任务偏好和资源上限。无需模型密钥。
 
 **[1.1.0 连续推关、失败复盘与换队](DESKTOP.md)**　支持同章最多 10 关主线险地。每关可重试 0 到 2 次，自动挑选适配后备，可选让部分技能就绪即开。设定理智上限、核对队列后才会开始。遇到未核实的页面就停。已做离线预检和回放，连续实战仍待验证。
 

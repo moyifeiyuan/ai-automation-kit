@@ -18,6 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ark_advisor as ai
 import ark_jobs as jobs
 import ark_route as route
+import ark_daily as daily
+import ark_daily_ui
 import ark_discover as discover
 import ark_updates as updates
 
@@ -31,7 +33,7 @@ MINT = "#60E0BE"
 PANEL = "#E4ECF7"
 FONT = "Microsoft YaHei UI"
 SETTINGS = jobs.HOME / "device.json"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 
 def sample_rows():
@@ -228,9 +230,9 @@ class App:
         logo.create_polygon(25, 30, 32, 42, 19, 42, fill=WHITE)
         label(rail, "小白方舟助手", 15, WHITE, True).pack(anchor="w", padx=19)
         label(rail, "ARK   /   COPILOT", 9, MINT, True).pack(anchor="w", padx=20, pady=(2, 27))
-        for i, name in enumerate(("单关作战", "模型服务", "本机设备", "预防补位", "连续推关")):
+        for i, name in enumerate(("单关作战", "模型服务", "本机设备", "预防补位", "连续推关", "智能日常")):
             b = button(rail, f"0{i + 1}    {name}", lambda n=name: self.show(n), anchor="w")
-            b.config(pady=13, padx=18)
+            b.config(pady=9, padx=18)
             b.pack(fill="x", padx=8, pady=2)
             self.menu[name] = b
         label(rail, "桌面版    v" + VERSION, 9, "#A6BED8").pack(
@@ -280,6 +282,12 @@ class App:
                 "主线险地首通   /   同章最多 10 关   /   先预检，确认后改动第四队并消耗理智",
                 self.route_page,
             ),
+            (
+                "智能日常",
+                "智能日常",
+                "本机计划  /  任务完成后记录断点，失败时先核对消耗。定时由 Windows 任务计划执行。",
+                self.build_daily,
+            ),
         ]:
             page = frame(area, BG, padx=24, pady=17)
             self.pages[name] = page
@@ -298,12 +306,17 @@ class App:
         root.after(120, self.poll)
         root.protocol("WM_DELETE_WINDOW", self.close)
 
+    def build_daily(self, page):
+        self.daily = ark_daily_ui.Panel(self, page, sys.modules[__name__])
+
     def show(self, name):
         for key, page in self.pages.items():
             page.pack_forget()
             active = key == name
             self.menu[key].config(bg="#234A6F" if active else NAV, fg=MINT if active else "#CDDEEF")
         self.pages[name].pack(fill="both", expand=True)
+        if name == "智能日常" and not self.busy:
+            self.daily.refresh()
         if name == "本机设备" and self.first_device and not self.busy:
             self.first_device = False
             self.detect_device(initial=True)
@@ -1161,6 +1174,11 @@ class App:
 
 
 def main():
+    if sys.argv[1:] == ["--daily-prepare"]:
+        import ark_schedule
+        raise SystemExit(ark_schedule.prepare())
+    if sys.argv[1:] == ["--daily-auto"]:
+        raise SystemExit(daily.scheduled(launch_worker))
     if len(sys.argv) == 3 and sys.argv[1] == "--worker":
         jobs.worker(sys.argv[2])
         return
@@ -1174,6 +1192,8 @@ def main():
         app.show("本机设备")
     elif sys.argv[1:] == ["--route"]:
         app.show("连续推关")
+    elif sys.argv[1:] == ["--daily"]:
+        app.show("智能日常")
     root.mainloop()
 
 

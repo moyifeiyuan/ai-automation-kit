@@ -32,7 +32,7 @@ def setup(job):
     ark.WORK.mkdir(exist_ok=True, parents=True)
     ark.BOX = Path(job.get("box") or BOX)
     ark.Maa.binding = staticmethod(native_binding)
-    if job["task"] in ("scan", "run"):
+    if job["task"] in ("scan", "run") or (job["task"] == "daily" and not job.get("offline")):
         adb = Path(job["adb"])
         addr = job["address"]
         if not adb.is_absolute() or not adb.is_file() or not adb.name.lower().endswith("adb.exe"):
@@ -58,7 +58,8 @@ def setup(job):
             raise ValueError("无法连接。请打开模拟器并核对 ADB 路径、端口与设备授权。")
         import ark_adverse
 
-        ark_adverse.front()
+        if job.get("kind") != "StartUp" or job["task"] != "daily":
+            ark_adverse.front()
 
 
 def validate_mode(code, mode):
@@ -288,6 +289,9 @@ def launch(job, progress):
 def execute(job, progress):
     setup(job)
     task = job["task"]
+    if task == "daily":
+        import ark_daily
+        return ark_daily.single(job, progress)
     if task == "probe":
         from rapidocr_onnxruntime import RapidOCR
 
@@ -317,7 +321,12 @@ def worker(folder):
         # 子进程接收本地作业配置，API 地址、模型、密钥与模型回复不进入任务文件。
         with redirect_stdout(io.StringIO()):
             job = json.loads((folder / "input.json").read_text("utf-8"))
-            result = execute(job, progress)
+            if job["task"] in ("run", "scan"):
+                import ark_daily
+                with ark_daily.lease():
+                    result = execute(job, progress)
+            else:
+                result = execute(job, progress)
     except Exception as exc:  # noqa: BLE001  将任务失败反馈到窗口
         result = {"error": str(exc)[:700] or type(exc).__name__}
     finally:
