@@ -137,12 +137,21 @@ def navigate(device, ocr, words, previous, code):
     raise ValueError(f"未找到稳定的 {code} 险地详情，遇到剧情、锁关或地图需拖动时请手动处理")
 
 
-def resolve(code, out, events, words):
+def resolve(code, out, events, words, story=None):
     started = any(msg == 20002 and ark.node(d) == "BattleStartNormal" for msg, d in events)
     state, _ = ark.result(events)
     if not started or state == "error" or (out / "stop_assist").exists():
         return "unknown"
-    for _ in range(40):
+    from ark_assist import Device
+    device = Device(front)
+
+    def stopped():
+        return (out / "stop_assist").exists()
+
+    deadline = time.monotonic() + 50
+    while time.monotonic() < deadline:
+        if stopped():
+            return "unknown"
         front()
         im = prep.frame()
         status = outcome(im, code, words)
@@ -150,9 +159,12 @@ def resolve(code, out, events, words):
             time.sleep(.35)
             front()
             other = prep.frame()
-            if outcome(other, code, words) != status:
+            if stopped() or outcome(other, code, words) != status:
                 return "unknown"
             if (state, status) in (("won", "lost"), ("lost", "won")):
+                return "unknown"
+            if status == "lost" and story and story.deadline:
+                # 战后剧情与失败冲突，禁止据此换队重开。
                 return "unknown"
             if status == "lost" and (out / "response.json").is_file():
                 response = json.loads((out / "response.json").read_text("utf8"))
@@ -164,11 +176,14 @@ def resolve(code, out, events, words):
             else:
                 prep.shot(out / "failure.png", other)
             return status
-        time.sleep(.6)
+        if story and state != "lost":
+            story.step(im, words, device, stopped)
+            deadline = story.deadline or deadline
+        time.sleep(1.5 if story and story.manual else .6)
     return "unknown"
 
 
-def play(code, out, assist=None, watch_only=False, route=None):
+def play(code, out, assist=None, watch_only=False, route=None, progress=print):
     from rapidocr_onnxruntime import RapidOCR
     ocr = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
 
@@ -218,27 +233,22 @@ def play(code, out, assist=None, watch_only=False, route=None):
         if watcher:
             watcher.finish()
     ark.save(out / "callbacks.json", events)
+    import ark_story
+    auto = bool(route and route.get("skip_story") is True and ark_story.completed(events))
+    story = ark_story.Story(code, auto, progress)
+    state = resolve(code, out, events, words, story)
     if route:
         from ark_route import review
-        state = resolve(code, out, events, words)
         report = review(out, events, state)
+        if story.note():
+            report["story"] = story.note()
+            report["text"] += " · " + story.note()
         ark.save(out / "review.json", report)
         return dict(code=code, state=state, cost=entry.cost, report=report)
-    started = any(msg == 20002 and ark.node(d) == "BattleStartNormal" for msg, d in events)
-    if not started or ark.result(events)[0] in ("error", "lost"):
-        print("启动或作战异常，需人工复核", ark.result(events)[1])
-        return False
-    for _ in range(55):
-        front()
-        im = prep.frame()
-        mark = verify(im, code, words)
-        if mark is not None:
-            prep.shot(out / "stars.png", im)
-            ark.save(out / "verified.json", dict(code=code, mode="Adverse", score=mark))
-            print("已核实险地结算", code)
-            return True
-        time.sleep(.85)
-    print("未确认结算，请检查现场。不会重开。")
+    if state == "won":
+        print("已核实险地结算", code)
+        return True
+    print("未确认成功，请检查现场。不会重开。")
     return False
 
 

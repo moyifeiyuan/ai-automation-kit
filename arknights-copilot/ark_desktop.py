@@ -37,7 +37,7 @@ MINT = "#60E0BE"
 PANEL = "#E4ECF7"
 FONT = "Microsoft YaHei UI"
 SETTINGS = jobs.HOME / "device.json"
-VERSION = "1.2.3"
+VERSION = "1.2.4"
 
 
 def sample_rows():
@@ -219,6 +219,7 @@ class App:
         self.pool = tk.BooleanVar()
         self.route_first = tk.StringVar(value=self.stage.get())
         self.route_end = tk.StringVar()
+        self.skip_story = tk.BooleanVar(value=False)
         self.retries = tk.StringVar(value="1")
         self.budget = tk.StringVar(value="90")
         self.route_data = None
@@ -326,7 +327,7 @@ class App:
             v.trace_add("write", self.invalidate_plan)
         for v in (self.provider, self.key, self.base, self.model, self.goal, self.direct):
             v.trace_add("write", self.invalidate_advice)
-        for v in (self.route_first, self.route_end, self.retries, self.budget, *self.device.values(),
+        for v in (self.route_first, self.route_end, self.skip_story, self.retries, self.budget, *self.device.values(),
                   *self.costs.values(), self.observe, self.pool, self.smart):
             v.trace_add("write", self.route_invalidate)
         self.show("小白助手")
@@ -604,7 +605,11 @@ class App:
             label(line, text, 10, SUB).pack(side="left", padx=(0, 5))
             widget = combo(line, var, ("0", "1", "2"), 3) if var is self.retries else entry(line, var, width=width)
             widget.pack(side="left", padx=(0, 14))
-        label(pane, "结束关留空仅打起始关。失败也按入场全额计预算，不用药、不碎石。", 9, SUB).pack(anchor="w", pady=(9, 0))
+        options = frame(pane)
+        options.pack(fill="x", pady=(8, 0))
+        tk.Checkbutton(options, text="自动跳过战后剧情", variable=self.skip_story, font=(FONT, 10),
+                       fg=INK, bg=WHITE, activebackground=WHITE).pack(side="left")
+        label(options, "结束关留空只打一关。失败按全额计预算，不用药、不碎石。", 9, SUB).pack(side="left", padx=8)
         actions = frame(pane)
         actions.pack(fill="x", pady=(10, 0))
         button(actions, "查询并预检", lambda: self.prepare_route(False), True).pack(side="left")
@@ -629,7 +634,7 @@ class App:
             "先在「本机设备」核对模拟器、MAA 和干员库。填写起止关，再查询或导入各关作业。\n\n"
             "每关第一套阵容先上。确认失败后，根据动作进度、掉血和后备记录换一套不同阵容。"
             "没有新阵容就停。通过后只点地图上能核对的下一关。\n\n"
-            "遇到剧情、锁关、缺理智、画面不明或地图需要拖动时停止。"
+            "勾选后仅跳过核实为本关「行动后」的剧情。需要手动处理时请停在结算页，最多等 3 分钟。\n"
             "运行期间请勿切号或操作模拟器。"
         )
 
@@ -643,7 +648,7 @@ class App:
         if not self.budget.get().strip().isascii() or not self.budget.get().strip().isdigit():
             raise ValueError("请输入 1 到 999 的整数理智上限。")
         settings = dict(self.inputs("Adverse"), code=self.route_first.get().strip().upper(), end=self.route_end.get().strip(),
-                        retries=int(self.retries.get()), budget=int(self.budget.get()))
+                        retries=int(self.retries.get()), budget=int(self.budget.get()), skip_story=self.skip_story.get())
         route.limits(settings["retries"], settings["budget"])
         route.stages(settings["code"], settings["end"])
         return settings
@@ -730,6 +735,8 @@ class App:
                 "允许按预检自动补位。" if settings["rescue"] else "未配置后备。")
         if settings["smart"]:
             note += "允许预检标出的技能就绪即开。"
+        note += ("\n允许自动跳过核实为本关「行动后」的剧情。" if settings["skip_story"]
+                 else "\n不自动跳过剧情。提示时请手动处理并停在结算页。")
         if not messagebox.askyesno(
             "确认险地队列",
             f"{queue[0][0]} 至 {queue[-1][0]}，共 {len(queue)} 关，最多 {count} 局。\n"

@@ -178,7 +178,8 @@ def execute(settings, queue, call, emit, stop, logdir):
                 update(code + " 结算已核实")
                 break
             if state != "lost":
-                return finish(code + " 未确认胜负，已停止")
+                detail = "，请核对剧情与结算，勿重复开战" if report.get("story") else ""
+                return finish(code + " 未确认胜负，已停止" + detail)
             if index == settings["retries"]:
                 return finish(code + " 失败，已达重试上限")
             row, reason = alternate(rows, row, used, report)

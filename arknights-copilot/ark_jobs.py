@@ -274,8 +274,8 @@ def launch(job, progress):
         out.mkdir()
         ark.save(out / "plan.json", plan)
         if job.get("route"):
-            return ark_adverse.play(code, out, config, job.get("observe", False), job)
-        ok = ark_adverse.play(code, out, config, job.get("observe", False))
+            return ark_adverse.play(code, out, config, job.get("observe", False), job, progress=progress)
+        ok = ark_adverse.play(code, out, config, job.get("observe", False), progress=progress)
     else:
         ark_adverse.front()
         path = ark.WORK / f"prepared_{time.time_ns()}.json"
