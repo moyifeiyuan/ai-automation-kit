@@ -84,7 +84,10 @@ def preview(job, source, box, sid, chars):
     plan = copy.deepcopy(source)
     requests = job.get("rescue", [])
     # 将本地匹配的每组人选固定在本次副本中，让预检、模型统计和实际编队一致。
-    reserved = {name for name, _ in requests}
+    import ark_smart
+
+    pool = job.get("pool", False)
+    reserved = set() if pool else {name for name, _ in requests}
     available = {name: op for name, op in box.items() if name not in reserved}
     missing, _, resolved = ark.resolve_members(plan, available)
     if missing:
@@ -92,6 +95,7 @@ def preview(job, source, box, sid, chars):
     fixed = len(plan.get("opers") or [])
     for group, chosen in zip(plan.get("groups") or [], resolved[fixed:], strict=True):
         group["opers"] = [chosen]
+    changed = ark_smart.ready_skills(plan) if job.get("smart") and mode == "Adverse" else []
     if job.get("observe") and not requests:
         raise ValueError("请先填写至少一名后备的费用。")
     if requests:
@@ -99,8 +103,12 @@ def preview(job, source, box, sid, chars):
             raise ValueError("预防补位仅支持指定主线险地。")
         import ark_assist
 
-        config = ark_assist.prepare(job["code"], plan, box, requests)
-        plan = config[0]
+        if pool:
+            config = ark_smart.choose_reserves(job["code"], plan, box, requests)
+        else:
+            config = ark_assist.prepare(job["code"], plan, box, requests)
+        if config:
+            plan = config[0]
     missing, weak, assigned = ark.evaluate(plan, box)
     if missing:
         raise ValueError("缺少可用干员或练度不足 · " + "、".join(missing))
@@ -119,7 +127,7 @@ def preview(job, source, box, sid, chars):
         "checks": len(checks),
         "medics": roles.count("MEDIC"),
         "defenders": roles.count("TANK"),
-        "reserves": len(requests),
+        "reserves": len(config[1]) if config else 0,
     }
 
     def describe(op):
@@ -128,7 +136,12 @@ def preview(job, source, box, sid, chars):
     names = [describe(op) for op in plan.get("opers") or []]
     names.extend(describe(group["opers"][0]) for group in plan.get("groups") or [])
     notes = checks + ["核对练度 · " + n for n in weak]
+    if changed:
+        notes.append("就绪即开 · " + "、".join(changed))
+    if pool and requests and not config:
+        notes.append("无适配后备，按主力作业执行。")
     if config:
+        notes.append("后备 · " + "、".join(op["name"] for op in config[1]))
         notes.extend(
             f"{n} 可由 " + "、".join(f"{m.name} {m.tile} {m.direction}" for m in moves)
             for n, moves in config[3].items()
@@ -139,6 +152,8 @@ def preview(job, source, box, sid, chars):
         {
             "stats": stats,
             "team": "、".join(names),
+            "members": list(assigned),
+            "protected": [n for n, moves in config[3].items() if moves] if config else [],
             "notes": "\n".join(notes),
             "guide": str(doc.get("details", ""))[:3000],
             "source": source,
@@ -169,12 +184,16 @@ def shortlist(job, progress):
     box = ark.load_box()
     if not box:
         raise ValueError("干员库为空，请在设备页重新扫描。")
+    queued = "files_by_id" in job
+    if queued and any(ark.WORK.glob(f"{code}_*_Adverse_*/verified.json")):
+        raise ValueError("本模式已有通关记录。请从尚未通过的关卡开始。")
     if job["task"] == "find":
         progress("正在查询作业站 · 仅读取关卡作业")
         _, ranked = ark.pick(code, box, show=False)
         items = [(f"作业 #{cp['id']}", cp["id"]) for cp, miss, _ in ranked if not miss][:12]
     else:
-        items = [(Path(s).stem, s) for s in job["paths"][:12]]
+        paths = job.get("files_by_id", {}).get(sid, job.get("paths", []))
+        items = [(Path(s).stem, s) for s in paths[:12]]
     if not items:
         raise ValueError("未找到符合当前干员库的候选，可改用本地完整 JSON。")
     chars = json.loads((ark.MAA_DIR / "resource/battle_data.json").read_text("utf-8-sig"))["chars"]
@@ -185,6 +204,24 @@ def shortlist(job, progress):
     skip = []
     folder = ark.WORK / f"shortlist_{time.time_ns()}"
     folder.mkdir()
+    teams = set()
+
+    def accept(title, source, name):
+        item, plan, _ = preview(job, source, box, sid, chars)
+        check_map(sid, plan)
+        team = frozenset(item["members"])
+        sig = json.dumps([plan.get("opers"), plan.get("groups"), plan["actions"]], sort_keys=True)
+        if sig in seen or (queued and team in teams):
+            return
+        path = folder / f"{name}.json"
+        ark.save(path, plan)
+        ev = core.run("Copilot", {"filename": str(path), "is_raid": job["mode"] == "Raid"})
+        if not any(d.get("what") == "Validated" for _, d in ev):
+            raise ValueError("MaaCore 解析失败")
+        seen.add(sig)
+        teams.add(team)
+        rows.append({**item, "title": title[:80], "file": str(path)})
+
     for i, (title, ref) in enumerate(items, 1):
         progress(f"预检 {i} / {len(items)} · 已通过 {len(rows)} 份")
         try:
@@ -192,24 +229,22 @@ def shortlist(job, progress):
                 source = ark.fetch_full(ref)
             else:
                 source = json.loads(Path(ref).read_text("utf-8-sig"))
-            item, plan, _ = preview(job, source, box, sid, chars)
-            check_map(sid, plan)
-            sig = json.dumps([plan.get("opers"), plan.get("groups"), plan["actions"]], sort_keys=True)
-            if sig in seen:
-                continue
-            path = folder / f"{i}.json"
-            ark.save(path, plan)
-            ev = core.run("Copilot", {"filename": str(path), "is_raid": job["mode"] == "Raid"})
-            if not any(d.get("what") == "Validated" for _, d in ev):
-                raise ValueError("MaaCore 解析失败")
-            seen.add(sig)
-            rows.append({**item, "title": title[:80], "file": str(path)})
+            accept(title, source, i)
             if len(rows) == 5:
                 break
         except (KeyError, IndexError, TypeError, ValueError, AttributeError, OSError) as exc:
             skip.append(f"{title} · {str(exc)[:140]}")
     if not rows:
         raise ValueError("没有通过预检的候选。\n" + "\n".join(skip[:4]))
+    if queued and job.get("retries") and len(rows) < 5:
+        import ark_route
+        for i, (title, source) in enumerate(ark_route.substitutions(rows), 1):
+            if len(rows) >= 5 or i > 36:
+                break
+            try:
+                accept(title, source, f"group_{i}")
+            except (KeyError, IndexError, TypeError, ValueError, AttributeError, OSError):
+                continue
     return {"rows": rows, "skipped": skip}
 
 
@@ -237,6 +272,8 @@ def launch(job, progress):
         out = ark.WORK / f"{code}_{time.time_ns()}_Adverse_run"
         out.mkdir()
         ark.save(out / "plan.json", plan)
+        if job.get("route"):
+            return ark_adverse.play(code, out, config, job.get("observe", False), job)
         ok = ark_adverse.play(code, out, config, job.get("observe", False))
     else:
         ark_adverse.front()

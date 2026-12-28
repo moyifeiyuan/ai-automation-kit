@@ -1,8 +1,10 @@
-# 小白值班记 02–04 · 明日方舟单关助手
+# 小白值班记 02–04 · 小白方舟助手
 
-**[下载小白方舟助手 · Windows x64](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.0.2)** · [1.0.0 升级补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.0.2/XiaobaiArk-v1.0.2-patch-windows-x64.zip) · [使用与更新说明](DESKTOP.md)
+**[下载小白方舟助手 · Windows x64](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.1.0)** · [1.0.0 升级补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.1.0/XiaobaiArk-v1.1.0-patch-windows-x64.zip) · [使用与更新说明](DESKTOP.md)
 
-首次使用选完整包。1.0.1 用户点左下角「检查更新」。1.0.0 用户退出助手，将补丁解压到原 EXE 所在目录，保留原来的 `_internal`。
+首次使用选完整包。1.0.1 和 1.0.2 用户点左下角「检查更新」。1.0.0 用户退出助手，将补丁解压到原 EXE 所在目录，保留原来的 `_internal`。
+
+**[1.1.0 连续推关、失败复盘与换队](DESKTOP.md)**　支持同章最多 10 关主线险地。每关可重试 0 到 2 次，自动挑选适配后备，可选让部分技能就绪即开。设定理智上限、核对队列后才会开始。遇到未核实的页面就停。已做离线预检和回放，连续实战仍待验证。
 
 **1.0.2 新增设备自动识别。** 打开「本机设备」，助手会查找常用 MAA 安装目录，读取连接配置和本机 ADB 在线地址。多个候选地址可从下拉框选择。核对后点「保存设备」。
 
@@ -12,7 +14,7 @@
 
 **从第三期来的朋友先看 [17-8 险地使用说明](EP03.md)。** 新增 `ark_adverse.py`，支持对已有作业增加地面干员、设置就绪即开、带后备，以及从险地详情页核对首通后启动一局。另有路障冷却离线复核工具。先按下方“准备”安装依赖，再运行 `box` 扫描自己的干员。
 
-把本机 [MAA](https://github.com/MaaAssistantArknights/MaaAssistantArknights) 和 [MAA 作业站](https://prts.maa.plus/) 接起来。可以扫描已持有干员、初筛作业、让本机 MaaCore 预检 JSON，再按一份选好的作业自动部署、撤退和开技能。你负责选关、检查练度和编队、决定是否开战。翻车后会停下来，方便复盘。**没有自动生成新攻略的功能。**
+把本机 [MAA](https://github.com/MaaAssistantArknights/MaaAssistantArknights) 和 [MAA 作业站](https://prts.maa.plus/) 接起来。可以扫描已持有干员、初筛作业、让本机 MaaCore 预检 JSON，再按一份选好的作业自动部署、撤退和开技能。你负责选关、检查练度和编队、决定是否开战。原单关模式失败后会停止。**没有自动生成新攻略的功能。**
 
 ## 准备
 

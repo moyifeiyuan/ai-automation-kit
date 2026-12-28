@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ark_advisor as ai
 import ark_jobs as jobs
+import ark_route as route
 import ark_discover as discover
 import ark_updates as updates
 
@@ -30,7 +31,7 @@ MINT = "#60E0BE"
 PANEL = "#E4ECF7"
 FONT = "Microsoft YaHei UI"
 SETTINGS = jobs.HOME / "device.json"
-VERSION = "1.0.2"
+VERSION = "1.1.0"
 
 
 def sample_rows():
@@ -200,6 +201,12 @@ class App:
         self.goal = tk.StringVar(value=ai.GOALS[0])
         self.costs = {n: tk.StringVar() for n in jobs.COSTS}
         self.observe = tk.BooleanVar()
+        self.smart = tk.BooleanVar()
+        self.pool = tk.BooleanVar()
+        self.route_end = tk.StringVar()
+        self.retries = tk.StringVar(value="1")
+        self.budget = tk.StringVar(value="90")
+        self.route_data = None
         self.status = tk.StringVar(value="准备就绪   ·   可以先用两份示例体验 AI 选作业")
         self.rows = []
         self.snapshot = None
@@ -221,7 +228,7 @@ class App:
         logo.create_polygon(25, 30, 32, 42, 19, 42, fill=WHITE)
         label(rail, "小白方舟助手", 15, WHITE, True).pack(anchor="w", padx=19)
         label(rail, "ARK   /   COPILOT", 9, MINT, True).pack(anchor="w", padx=20, pady=(2, 27))
-        for i, name in enumerate(("单关作战", "模型服务", "本机设备", "预防补位")):
+        for i, name in enumerate(("单关作战", "模型服务", "本机设备", "预防补位", "连续推关")):
             b = button(rail, f"0{i + 1}    {name}", lambda n=name: self.show(n), anchor="w")
             b.config(pady=13, padx=18)
             b.pack(fill="x", padx=8, pady=2)
@@ -267,6 +274,12 @@ class App:
                 "按卡面填写首次部署费用。留空就不带该干员。后备也占编队名额。",
                 self.rescue_page,
             ),
+            (
+                "连续推关",
+                "连续推关与失败复盘",
+                "主线险地首通   /   同章最多 10 关   /   先预检，确认后改动第四队并消耗理智",
+                self.route_page,
+            ),
         ]:
             page = frame(area, BG, padx=24, pady=17)
             self.pages[name] = page
@@ -274,10 +287,13 @@ class App:
             label(page, hint, 10, SUB).pack(anchor="w", pady=(3, 15))
             build(page)
         self.switch()
-        for v in (self.stage, self.mode, *self.device.values(), *self.costs.values(), self.observe):
+        for v in (self.stage, self.mode, *self.device.values(), *self.costs.values(), self.observe, self.pool, self.smart):
             v.trace_add("write", self.invalidate_plan)
         for v in (self.provider, self.key, self.base, self.model, self.goal, self.direct):
             v.trace_add("write", self.invalidate_advice)
+        for v in (self.stage, self.route_end, self.retries, self.budget, *self.device.values(),
+                  *self.costs.values(), self.observe, self.pool, self.smart):
+            v.trace_add("write", self.route_invalidate)
         self.show("单关作战")
         root.after(120, self.poll)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -312,7 +328,7 @@ class App:
             info,
             columns=("name", "members", "actions", "manual", "checks", "reserves"),
             show="headings",
-            height=5,
+            height=4,
             selectmode="browse",
         )
         for key, title, w in zip(
@@ -476,7 +492,7 @@ class App:
             strict=True,
         ):
             r = frame(pane)
-            r.pack(fill="x", pady=4)
+            r.pack(fill="x", pady=2)
             label(r, name, 10, INK, True, width=18).pack(side="left")
             label(r, skill, 10, SUB, width=22).pack(side="left")
             entry(r, var, width=8).pack(side="left")
@@ -490,10 +506,16 @@ class App:
             bg=WHITE,
             activebackground=WHITE,
         ).pack(anchor="w", pady=(9, 0))
+        for text, var in (
+            ("智能挑选 · 从已填费用的人选里选至多两名，无法适配时仍按主作业出战", self.pool),
+            ("险地技能 · 塔露拉 S3 等适配技能就绪即开，保留手动时序，详见预检", self.smart),
+        ):
+            tk.Checkbutton(pane, text=text, variable=var, font=(FONT, 10), fg=INK,
+                           bg=WHITE, activebackground=WHITE).pack(anchor="w")
         note = card(page)
         label(
             note,
-            "仅用于 17-7、17-9、17-10、17-11、17-12、17-13、17-15、17-17 的险地首通。\n需要固定镜头、最后一步摆完挂机、后备已精二且有合适落点。改动后请重新预检。",
+            "补位仅用于 17-7、17-9、17-10、17-11、17-12、17-13、17-15、17-17 的险地首通。\n需要固定镜头、最后一步摆完挂机、后备已精二且有合适落点。改动后请重新预检。",
             10,
             SUB,
             justify="left",
@@ -501,13 +523,160 @@ class App:
         ).pack(anchor="w")
         actions = frame(page, BG)
         actions.pack(fill="x")
-        button(actions, "清空后备", self.reset_rescue).pack(side="left")
+        button(actions, "重置设置", self.reset_rescue).pack(side="left")
+        button(actions, "连续推关", lambda: self.show("连续推关")).pack(side="left", padx=8)
         button(actions, "返回作战台", lambda: self.show("单关作战"), True).pack(side="right")
+
+    def route_page(self, page):
+        pane = card(page)
+        line = frame(pane)
+        line.pack(fill="x")
+        for text, var, width in (("起始关", self.stage, 8), ("结束关", self.route_end, 8),
+                                 ("每关重试", self.retries, 3), ("理智上限", self.budget, 5)):
+            label(line, text, 10, SUB).pack(side="left", padx=(0, 5))
+            widget = combo(line, var, ("0", "1", "2"), 3) if var is self.retries else entry(line, var, width=width)
+            widget.pack(side="left", padx=(0, 14))
+        label(pane, "结束关留空仅打起始关。失败也按入场全额计预算，不用药、不碎石。", 9, SUB).pack(anchor="w", pady=(9, 0))
+        actions = frame(pane)
+        actions.pack(fill="x", pady=(10, 0))
+        button(actions, "查询并预检", lambda: self.prepare_route(False), True).pack(side="left")
+        button(actions, "导入多关 JSON", lambda: self.prepare_route(True)).pack(side="left", padx=8)
+        button(actions, "后备与技能", lambda: self.show("预防补位")).pack(side="left")
+        button(actions, "打开记录", lambda: os.startfile(jobs.HOME)).pack(side="right")
+        pane = card(page, True)
+        bar = frame(pane)
+        bar.pack(fill="x")
+        label(bar, "阵容与复盘", 11, INK, True).pack(side="left")
+        self.route_start = button(bar, "启动队列", self.run_route, True)
+        self.route_start.pack(side="right")
+        self.route_start.config(state="disabled")
+        self.route_text = tk.Text(pane, wrap="char", height=4, bg=BG, fg=INK, relief="flat",
+                                  font=(FONT, 10), padx=12, pady=10, spacing2=3)
+        scroll = ttk.Scrollbar(pane, command=self.route_text.yview)
+        scroll.pack(side="right", fill="y", pady=(10, 0))
+        self.route_text.config(yscrollcommand=scroll.set)
+        self.route_text.pack(fill="both", expand=True, pady=(10, 0))
+        self.route_write(
+            "先在「本机设备」核对模拟器、MAA 和干员库。填写起止关，再查询或导入各关作业。\n\n"
+            "每关第一套阵容先上。确认失败后，根据动作进度、掉血和后备记录换一套不同阵容。"
+            "没有新阵容就停。通过后只点地图上能核对的下一关。\n\n"
+            "遇到剧情、锁关、缺理智、画面不明或地图需要拖动时停止。"
+            "运行期间请勿切号或操作模拟器。"
+        )
+
+    def route_write(self, text):
+        self.route_text.config(state="normal")
+        self.route_text.delete("1.0", "end")
+        self.route_text.insert("1.0", text)
+        self.route_text.config(state="disabled")
+
+    def route_settings(self):
+        if not self.budget.get().strip().isascii() or not self.budget.get().strip().isdigit():
+            raise ValueError("请输入 1 到 999 的整数理智上限。")
+        settings = dict(self.inputs("Adverse"), end=self.route_end.get().strip(),
+                        retries=int(self.retries.get()), budget=int(self.budget.get()))
+        route.limits(settings["retries"], settings["budget"])
+        route.stages(settings["code"], settings["end"])
+        return settings
+
+    def route_invalidate(self, *_):
+        if self.route_data is not None:
+            self.route_data = None
+            self.route_start.config(state="disabled")
+            self.route_write("设置已改变，请重新预检队列。")
+
+    def route_task(self, action, callback):
+        def background():
+            ticket = self.sequence
+            def emit(text):
+                self.events.put((ticket, "progress", text))
+            def call(job, progress):
+                if self.stop.is_set():
+                    raise ValueError("队列已停止。")
+                return launch_worker(job, progress, self.stop)
+            return action(call, emit)
+        self.route_running = True
+        def finished(data):
+            self.route_running = False
+            callback(data)
+        self.submit("正在处理险地队列…", background, finished, local=True)
+
+    def prepare_route(self, files):
+        if self.busy_check():
+            return
+        try:
+            settings = self.route_settings()
+        except ValueError as e:
+            messagebox.showwarning("请检查队列", str(e))
+            return
+        if not settings["maa"] or not (settings["box"] or jobs.BOX.is_file()):
+            self.show("本机设备")
+            self.status.set("请先确认 MAA 和干员库。")
+            return
+        paths = filedialog.askopenfilenames(filetypes=[("各关完整作业", "*.json")]) if files else []
+        if files and not paths:
+            return
+        self.route_invalidate()
+        self.route_write("逐关加载本机 MaaCore 预检。不会开战。")
+        def ready(queue):
+            try:
+                same = self.route_settings() == settings
+            except ValueError:
+                same = False
+            if not same:
+                self.route_write("设置已改变，请重新预检。")
+                self.status.set("队列预检结果已失效。")
+                return
+            self.route_data = settings, queue
+            lines = []
+            for code, rows in queue:
+                extra = min(len(rows) - 1, settings["retries"])
+                lines.append(f"{code}   ·   最多 {extra+1} 局" + ("   ·   无替换阵容" if not extra else ""))
+                for i, row in enumerate(rows if extra else rows[:1]):
+                    lines.append(("首选" if not i else "备选") + "   " + row["title"] + "   " + row["team"])
+                    if row["notes"]:
+                        lines.append(row["notes"])
+                lines.append("")
+            self.route_write("\n".join(lines))
+            self.route_start.config(state="normal")
+            self.status.set(f"{len(queue)} 关预检通过，请检查阵容、后备和技能后再开战。")
+        self.route_task(lambda call, emit: route.prepare(settings, paths, call, emit), ready)
+
+    def run_route(self):
+        if self.busy_check() or not self.route_data:
+            return
+        settings, queue = self.route_data
+        if settings != self.route_settings():
+            self.route_invalidate()
+            return
+        count = sum(min(len(rows), settings["retries"] + 1) for _, rows in queue)
+        note = ("只观察后备，不拖卡。" if settings["observe"] else
+                "允许按预检自动补位。" if settings["rescue"] else "未配置后备。")
+        if settings["smart"]:
+            note += "允许预检标出的技能就绪即开。"
+        if not messagebox.askyesno(
+            "确认险地队列",
+            f"{queue[0][0]} 至 {queue[-1][0]}，共 {len(queue)} 关，最多 {count} 局。\n"
+            f"每关最多重试 {settings['retries']} 次，合计预算 {settings['budget']} 理智。\n\n"
+            f"{note}\n确认失败才换阵容。实战修改第四队并消耗理智，不自动补充。\n\n"
+            "请核对全部候选，将游戏停在首关红色险地详情页，关闭其他控制程序。确认启动？",
+            default="no",
+        ):
+            return
+        self.route_invalidate()
+        self.route_write("正在执行已确认的队列，请看底部进度。可用左下角停止本地任务。")
+        def done(report):
+            self.route_write(report)
+            self.status.set(report.splitlines()[0])
+            messagebox.showinfo("队列结束", report.splitlines()[0])
+        self.route_task(lambda call, emit: route.execute(settings, queue, call, emit, self.stop, jobs.HOME), done)
 
     def reset_rescue(self):
         for var in self.costs.values():
             var.set("")
         self.observe.set(False)
+        self.smart.set(False)
+        self.pool.set(False)
 
     def detect_device(self, initial=False):
         if self.busy_check():
@@ -677,6 +846,9 @@ class App:
                 self.finish_busy()
                 if kind == "error":
                     self.status.set(value.split("\n")[0][:82])
+                    if getattr(self, "route_running", False):
+                        self.route_running = False
+                        self.route_write(value)
                     if was_update:
                         if messagebox.askyesno("更新未完成", value + "\n\n打开 GitHub 发布页吗？"):
                             webbrowser.open(updates.ROOT)
@@ -818,8 +990,8 @@ class App:
 
         self.submit("模型正在比较候选作业…", lambda: ai.decide(cfg, prompt, count), done)
 
-    def inputs(self):
-        mode = next(k for k, v in jobs.MODES.items() if v == self.mode.get())
+    def inputs(self, mode=None):
+        mode = mode or next(k for k, v in jobs.MODES.items() if v == self.mode.get())
         costs = (
             [[k, v.get().strip()] for k, v in self.costs.items() if v.get().strip()]
             if mode == "Adverse"
@@ -831,6 +1003,8 @@ class App:
             "mode": mode,
             "rescue": costs,
             "observe": self.observe.get() and mode == "Adverse",
+            "pool": self.pool.get() and mode == "Adverse",
+            "smart": self.smart.get() and mode == "Adverse",
         }
 
     def prepare(self, kind):
@@ -965,7 +1139,9 @@ class App:
             else "请自行核对关卡并按作业配好队，停在编队页。这里只能识别模式。"
             + ("将消耗演习券。" if kind == "Exercise" else "实战会消耗理智。")
         )
-        if data["rescue"]:
+        if data["smart"]:
+            note += "\n按预检启用适配技能就绪即开。"
+        if row["stats"]["reserves"]:
             note += "\n" + (
                 "仅记录补位建议，主作业照常实战。" if data["observe"] else "允许按设置自动部署后备。"
             )
@@ -996,6 +1172,8 @@ def main():
     app = App(root)
     if sys.argv[1:] == ["--devices"]:
         app.show("本机设备")
+    elif sys.argv[1:] == ["--route"]:
+        app.show("连续推关")
     root.mainloop()
 
 

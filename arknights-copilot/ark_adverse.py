@@ -72,7 +72,103 @@ def verify(im, code, words):
     return None
 
 
-def play(code, out, assist=None, watch_only=False):
+def failure(im, words):
+    labels = {ark_stage.normalize(t) for t in words(im[240:470, 25:545])}
+    return {"任务失败", "MISSIONFAILED"} <= labels
+
+
+def permitted(previous, code):
+    if not previous:
+        return
+    old = previous["code"]
+    if previous["state"] == "lost" and old == code:
+        return
+    if previous["state"] == "won" and old.split("-")[0] == code.split("-")[0]:
+        if int(old.split("-")[1]) + 1 == int(code.split("-")[1]):
+            return
+    raise ValueError("上局结果与目标不符，停止导航")
+
+
+def outcome(im, code, words):
+    won = verify(im, code, words) is not None
+    lost = failure(im, words)
+    return None if won == lost else "won" if won else "lost"
+
+
+def navigate(device, ocr, words, previous, code):
+    """只从两次确认的结算页离开。仅点击稳定、唯一的目标关卡，不跳剧情。"""
+    permitted(previous, code)
+    old, state = previous["code"], previous["state"]
+    for _ in range(2):
+        if outcome(device.frame(), old, words) != state:
+            raise ValueError("结算已变更，停止导航")
+        time.sleep(.18)
+    device.tap(647, 396)
+    time.sleep(3)
+    deadline = time.monotonic() + 25
+    picked = switched = False
+    while time.monotonic() < deadline:
+        im = device.frame()
+        try:
+            red = ark_stage.adverse(im, words, code)
+        except ValueError:
+            if not picked and not switched:
+                if "开始作战" in words(im[613:715, 1008:1260]):
+                    raise ValueError("已展开详情，但关卡号或模式未核实。")
+                pt = ark_stage.node(im, ocr, code)
+                if pt:
+                    time.sleep(.4)
+                    again = ark_stage.node(device.frame(), ocr, code)
+                    if again and max(abs(u-v) for u, v in zip(pt, again)) <= 4:
+                        device.tap(*again)
+                        picked = True
+                        time.sleep(1.7)
+            time.sleep(.6)
+            continue
+        if red:
+            return
+        if not switched:
+            time.sleep(.35)
+            if not ark_stage.adverse(device.frame(), words, code):
+                device.tap(730, 657)
+                switched = True
+                time.sleep(1.5)
+        time.sleep(.4)
+    raise ValueError(f"未找到稳定的 {code} 险地详情，遇到剧情、锁关或地图需拖动时请手动处理")
+
+
+def resolve(code, out, events, words):
+    started = any(msg == 20002 and ark.node(d) == "BattleStartNormal" for msg, d in events)
+    state, _ = ark.result(events)
+    if not started or state == "error" or (out / "stop_assist").exists():
+        return "unknown"
+    for _ in range(40):
+        front()
+        im = prep.frame()
+        status = outcome(im, code, words)
+        if status:
+            time.sleep(.35)
+            front()
+            other = prep.frame()
+            if outcome(other, code, words) != status:
+                return "unknown"
+            if (state, status) in (("won", "lost"), ("lost", "won")):
+                return "unknown"
+            if status == "lost" and (out / "response.json").is_file():
+                response = json.loads((out / "response.json").read_text("utf8"))
+                if response["disabled"]:
+                    return "unknown"
+            if status == "won":
+                prep.shot(out / "stars.png", other)
+                ark.save(out / "verified.json", dict(code=code, mode="Adverse", score=verify(other, code, words)))
+            else:
+                prep.shot(out / "failure.png", other)
+            return status
+        time.sleep(.6)
+    return "unknown"
+
+
+def play(code, out, assist=None, watch_only=False, route=None):
     from rapidocr_onnxruntime import RapidOCR
     ocr = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
 
@@ -80,10 +176,15 @@ def play(code, out, assist=None, watch_only=False):
         return [ark_stage.normalize(r[1]) for r in ocr(im)[0] or []]
 
     front()
+    if route and route.get("previous"):
+        from ark_assist import Device
+        navigate(Device(front), ocr, words, route["previous"], code)
     first = prep.frame()
     time.sleep(.35)
     second = prep.frame()
     entry = ark_stage.verified_pair(first, second, words, code)
+    if route and not 0 < entry.cost <= route["remaining"]:
+        raise ValueError("本关花费超过剩余理智预算，未开战")
     print("险地已核对", entry, flush=True)
     prep.shot(out / "detail.png", second)
     front()
@@ -117,6 +218,12 @@ def play(code, out, assist=None, watch_only=False):
         if watcher:
             watcher.finish()
     ark.save(out / "callbacks.json", events)
+    if route:
+        from ark_route import review
+        state = resolve(code, out, events, words)
+        report = review(out, events, state)
+        ark.save(out / "review.json", report)
+        return dict(code=code, state=state, cost=entry.cost, report=report)
     started = any(msg == 20002 and ark.node(d) == "BattleStartNormal" for msg, d in events)
     if not started or ark.result(events)[0] in ("error", "lost"):
         print("启动或作战异常，需人工复核", ark.result(events)[1])

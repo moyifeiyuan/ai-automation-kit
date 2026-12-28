@@ -110,10 +110,13 @@ class Trend:
         self.last = {}
         self.peak = {}
         self.low = {}
+        self.fall = {}
 
     def push(self, n, h, t):
         old, at = self.last.get(n, (None, -100))
         self.last[n] = h, t
+        self.fall[n] = (min(25, max(0, old - h)) if h is not None and old is not None
+                        and 0 < t - at <= 1.5 else 0)
         if h is None or t - at > 8:
             self.peak[n] = 0
         if h is None:
@@ -220,6 +223,9 @@ def choice(moves, level, s, used, occupied):
         or level > 79
     ):
         return
+    moves = sorted((op for op in moves if op.name not in used and op.tile not in occupied
+                    and op.name in s.get("cards", {}) and s["dp"] >= op.cost
+                    and op.name in s.get("selected", ())), key=lambda op: op.cost)
     route_only = bool(moves) and all(o.role == "fast" for o in moves)
     for role in (
         ("fast",)
@@ -231,16 +237,8 @@ def choice(moves, level, s, used, occupied):
         else ("medic",)
     ):
         for op in moves:
-            if (
-                op.role != role
-                or op.name in used
-                or op.tile in occupied
-                or op.name not in s.get("cards", {})
-                or s["dp"] < op.cost
-                or op.name not in s.get("selected", ())
-            ):
-                continue
-            return op
+            if op.role == role:
+                return op
 
 
 # 方向面板的取消标记随透视缩放。识别红底上的完整白叉，排除攻击特效和邻格。
@@ -432,7 +430,10 @@ class Response:
         )
 
     def recommend(self, im, s, n, h):
-        op = choice(self.moves[n], h, s, self.used, self.occupied)
+        # 连续两次低血且近期骤降时提前分配接防，换帧复核仍使用实测血量。
+        level = h - self.trend.fall.get(n, 0) if h <= 65 else h
+        moves = [m for m in self.moves[n] if health(im, point(self.mp, m.tile)) is None]
+        op = choice(moves, level, s, self.used, self.occupied)
         if not op or health(im, point(self.mp, op.tile)) is not None:
             return
         if (
@@ -568,10 +569,10 @@ class Response:
         self.next = now + 0.45
         if not s or not s.get("slots"):
             return False
-        for h, n in sorted(risks):
+        for h, n in sorted(risks, key=lambda pair: (pair[0] - self.trend.fall.get(pair[1], 0), pair[0])):
             op = self.recommend(im, s, n, h)
             if now - self.last_warn.get(n, -100) > 3:
-                self.log("持续掉血", target=n, percent=h, choice=op.name if op else None)
+                self.log("持续掉血", target=n, percent=h, drop=self.trend.fall.get(n, 0), choice=op.name if op else None)
                 self.last_warn[n] = now
             if not op:
                 continue
