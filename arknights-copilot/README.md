@@ -1,6 +1,8 @@
 # 小白值班记 02–03 · 明日方舟单关助手
 
-**[下载小白方舟助手 · Windows x64](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.0.0)** · [桌面版使用说明](DESKTOP.md)
+**[下载小白方舟助手 · Windows x64](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.0.1)** · [1.0.0 升级补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.0.1/XiaobaiArk-v1.0.1-patch-windows-x64.zip) · [使用与更新说明](DESKTOP.md)
+
+首次安装请选择完整包。旧版用户关闭程序，把小补丁解压覆盖到原 EXE 所在目录即可。1.0.1 起可在左下角检查更新。
 
 完整解压后双击 `XiaobaiArk.exe`。在「模型服务」里点选 DeepSeek、Kimi 或 Qwen，填入自己的 API Key。通过「试用示例」即可体验 AI 选作业。实际打关还需要本机 MAA 和 ADB。下方的 Python 安装步骤适用于命令行版。
 

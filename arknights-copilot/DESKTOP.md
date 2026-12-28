@@ -1,8 +1,22 @@
 # 小白方舟助手 · 桌面版 1.0
 
-[下载 Windows x64 便携包](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.0.0/XiaobaiArk-v1.0.0-windows-x64.zip) · [发布记录和校验文件](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.0.0)
+[下载 Windows x64 便携包](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.0.1/XiaobaiArk-v1.0.1-windows-x64.zip) · [发布记录和校验文件](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.0.1)
 
 你提供 API Key，助手在电脑上预检作业，模型从合格的候选中推荐一份并提示风险。你可以改选或直接手动挑选。确认开战后，部署、技能、后备判断与结算均由本机处理。战斗期间不会继续向大模型发请求。
+
+## 已装旧版怎么更新
+
+- **1.0.0 用户**只需下载 [1.0.1 小补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.0.1/XiaobaiArk-v1.0.1-patch-windows-x64.zip)。先关闭助手，备份旧的 `XiaobaiArk.exe`，将补丁**解压到旧 EXE 所在文件夹**，同名文件选替换，保留原来的 `_internal`。不要单独运行补丁里的 EXE。重新打开后，左下角应显示 v1.0.1。
+- **1.0.1 及以后**点左下角 **检查更新**。看到新版本号和大小后再决定是否安装。程序只检查本仓库中方舟助手的稳定版，不在后台轮询。校验通过后替换程序和说明文件，窗口会关闭。请重新双击原位置的 `XiaobaiArk.exe`。
+- 程序内更新会在安装目录创建 `rollback-v旧版本号-…`，需要回退时退出助手，将该目录内的文件复制回上一级并替换。同一份运行库可以保留。设备设置、干员库和战斗记录不在安装目录，更新无需重扫。每次启动仍需自行填写密钥。
+- 程序通过 [GitHub Releases](https://docs.github.com/en/rest/releases/releases) 查询版本，核对[发布附件](https://docs.github.com/en/rest/releases/assets)提供的 SHA-256、字节数、文件清单和本机运行库。缺少补丁或运行库变化时，按提示下载完整包并解压到新目录，保留原目录方便回退。校验失败时不要强制覆盖。
+- 检查时只请求公开发布信息，不需要 GitHub 登录，不向模型发送数据。网络不可用时仍可继续使用已有版本。程序没有代码签名，请从此仓库下载。
+
+## 1.0.1 的其他修复
+
+- 按现有干员和练度给每个备选组选出一人，避免重复占位。预检副本、编队展示和模型统计使用相同人选，原作业保持不变。专精、潜能、模组等无法核实的条件会标出。
+- 拦截错误技能编号和无效部署坐标。扫描和作战前检查官服游戏是否在前台。
+- 改关卡、模式、设备或后备后清除旧预检。改模型或偏好后清除旧建议。点 **停止等待** 可放弃本次模型回复，已发出的请求可能照常计费。
 
 ## 先用示例试一下
 
@@ -50,12 +64,12 @@ DeepSeek、Kimi 和 Qwen 预设默认勾选「直连模型服务」。该选项�
 
 - 大模型只收到关卡、模式、偏好、候选编号和各项计数，包括人数、动作数、练度提醒、治疗和重装人数。完整作业、干员名、设备路径、个人截图和日志不发给模型。模型拿不到地图和实际站位，推荐不能保证三星。
 - API Key 只供当前窗口调用，不写配置、命令行或任务文件。桌面版的设备设置、干员库和运行记录保存在 `%LOCALAPPDATA%\XiaobaiArk`。请勿公开该目录。
-- 1.0 用 DeepSeek 官方接口完成了模型列表读取和虚拟作业推荐，Kimi、Qwen 使用本地模拟响应验证。另用本机 MaaCore 预检了作业，未用桌面版执行实战。API 返回格式不合规时可手动选择。
+- 1.0.0 用 DeepSeek 官方接口完成了模型列表读取和虚拟作业推荐，Kimi、Qwen 使用本地模拟响应验证。另用本机 MaaCore 预检了作业，1.0.1 复测了模拟接口、离线预检和升级回退，未用桌面版执行实战。API 返回格式不合规时可手动选择。
 - 本工具与游戏、MAA 和模型服务商均无隶属关系。便携包不附带游戏、MAA、ADB 或社区作业。文字识别使用 [RapidOCR](https://github.com/RapidAI/RapidOCR) 和 PP-OCR 模型，采用 Apache-2.0，依赖许可见 `licenses`。
 
 ## 从源码运行与打包
 
-以下命令从本目录执行。推荐使用 64 位 Windows Python 3.13 的独立环境，构建目录请使用新路径。
+以下命令从本目录执行。构建会生成完整包和补丁，均带 SHA-256 文件。运行库改变时只发布完整包。推荐使用 64 位 Windows Python 3.13 的独立环境，构建目录请使用新路径。
 
 ```powershell
 python -m venv .venv

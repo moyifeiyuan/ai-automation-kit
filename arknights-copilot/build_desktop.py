@@ -1,16 +1,19 @@
 """在独立的 Windows x64 构建环境运行，产物只包含程序、依赖和说明。"""
 
-import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import zipfile
 from importlib import metadata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+import ark_updates as updates
+
 NAME = "XiaobaiArk"
 PY = Path(sys.base_prefix)
 
@@ -97,7 +100,9 @@ def package(out):
     for name in ("DESKTOP.md", "ASSIST.md", "EP03.md", "README.md", "LICENSE"):
         shutil.copyfile(ROOT / name, app / name)
     (app / "先读我.txt").write_text(
-        "请完整解压，保留 _internal 文件夹，双击 XiaobaiArk.exe。\n"
+        "首次安装请完整解压，保留 _internal 文件夹，双击 XiaobaiArk.exe。\n"
+        "从 1.0.0 升级请先退出旧版，将补丁解压并覆盖到原 XiaobaiArk.exe 所在目录。\n"
+        "后续可用左下角的检查更新。\n"
         "点模型服务，选择 DeepSeek、Kimi 或通义千问，填自己的 API Key 后测试连接。\n"
         "返回单关作战，点试用示例，再点 AI 推荐。API 调用可能计费。\n"
         "操作游戏需要本机 MAA 和 ADB，详细步骤请用记事本打开 DESKTOP.md。\n",
@@ -106,13 +111,18 @@ def package(out):
     version = re.search(
         r'^VERSION = "([0-9.]+)"', (ROOT / "ark_desktop.py").read_text("utf-8"), re.MULTILINE
     )[1]
+    (app / updates.MARKER).write_text(updates.runtime_id(app) + "\n", encoding="ascii")
+    patch = out / f"{NAME}-v{version}-patch-windows-x64.zip"
+    with zipfile.ZipFile(patch, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        for name in updates.FILES:
+            z.write(app / name, arcname=name)
     archive = Path(
         shutil.make_archive(str(out / f"{NAME}-v{version}-windows-x64"), "zip", app.parent, NAME)
     )
-    with archive.open("rb") as stream:
-        checksum = hashlib.file_digest(stream, "sha256").hexdigest()
-    archive.with_suffix(".zip.sha256").write_text(checksum + "  " + archive.name + "\n", encoding="ascii")
-    print(archive, checksum)
+    for path in (patch, archive):
+        checksum = updates.digest(path)
+        path.with_suffix(".zip.sha256").write_text(checksum + "  " + path.name + "\n", encoding="ascii")
+        print(path, checksum)
 
 
 if __name__ == "__main__":

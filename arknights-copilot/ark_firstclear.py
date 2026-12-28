@@ -270,10 +270,30 @@ def minimum_elite(op):
                2 if level > 7 or (req.get('module') or 0) > 0 else int(level > 4))
 
 
+def skill_requirement(have, op):
+    """True/False 表示有确切依据，None 表示需要人工核对。"""
+    target = (op.get('requirements') or {}).get('skill_level') or 0
+    if not target:
+        return True
+    base = have.get('mainSkillLevel')
+    if type(base) is not int or not 1 <= base <= 7:
+        return None
+    if target <= 7 or base < 7:
+        return base >= target
+    index = op.get('skill') or 0
+    skills = have.get('skills')
+    if not index or not isinstance(skills, list) or not 1 <= index <= len(skills):
+        return None
+    record = skills[index-1]
+    mastery = record.get('level') if isinstance(record, dict) else None
+    if type(mastery) is not int or not 0 <= mastery <= 3:
+        return None
+    return base + mastery >= target
+
+
 def usable(have, op):
     req = op.get('requirements') or {}
     e = have.get('elite') or 0
-    skill = op.get('skill') or 0
     elite = max(minimum_elite(op), req.get('elite') or 0)
     if e < elite:
         return False
@@ -281,52 +301,62 @@ def usable(have, op):
         return False
     if have.get('potential') and have['potential'] < (req.get('potentiality') or 0):
         return False
-    if skill and have.get('skills') and have.get('mainSkillLevel'):
-        if len(have['skills']) < skill:
-            return False
-        if have['mainSkillLevel'] + have['skills'][skill-1]['level'] < (req.get('skill_level') or 0):
-            return False
-    return True
+    return skill_requirement(have, op) is not False
 
 
-def evaluate(c, box):
-    """按干员去重，用增广路重新分配备选组，避免宽松组抢走唯一人选。"""
+def resolve_members(c, box):
+    """按编队原顺序保留匹配的干员和技能。组间有重名时用增广路重新分配。"""
     fixed = c.get('opers') or []
     groups = c.get('groups') or []
     labels = [o['name'] for o in fixed] + ['组「' + g['name'] + '」' for g in groups]
     if not labels or len(set(labels)) != len(labels):
         raise ValueError('缺少编队或编队项重复')
+    if len(labels) > 12:
+        raise ValueError('编队超过 12 人')
     weak = {n for n, h in box.items() if (h.get('rarity') or 0) >= 4 and not h.get('elite')}
     options = []
     for ops in [[o] for o in fixed] + [g['opers'] for g in groups]:
-        names = [o['name'] for o in ops if o['name'] in box and usable(box[o['name']], o)]
-        options.append(sorted(names, key=weak.__contains__))
+        matches = [o for o in ops if o['name'] in box and usable(box[o['name']], o)]
+        options.append(sorted(matches, key=lambda o: o['name'] in weak))
     assigned = {}
+    resolved = [None] * len(labels)
 
     def match(i, seen):
-        for n in options[i]:
+        for op in options[i]:
+            n = op['name']
             if n in seen:
                 continue
             seen.add(n)
             if n not in assigned or match(assigned[n], seen):
                 assigned[n] = i
+                resolved[i] = op
                 return True
         return False
 
     missing = [label for i, label in enumerate(labels) if not match(i, set())]
-    return missing, [n for n in assigned if n in weak], list(assigned)
+    return missing, [n for n in assigned if n in weak], resolved
+
+
+def evaluate(c, box):
+    missing, weak, resolved = resolve_members(c, box)
+    return missing, weak, [op['name'] for op in resolved if op]
 
 
 def pending_checks(c, box):
     checks = []
-    for op in c.get('opers') or []:
+    resolved = resolve_members(c, box)[2] if c.get('groups') else c.get('opers') or []
+    for op in resolved:
+        if not op:
+            continue
         name = op['name']
         have = box.get(name) or {}
         req = op.get('requirements') or {}
-        if (req.get('skill_level') or 0) > 0 and not have.get('skills'):
+        if skill_requirement(have, op) is None:
             checks.append(f"{name}技能{op.get('skill', 0)}需{req['skill_level']}级")
         if (req.get('module') or 0) > 0:
             checks.append(f"{name}需模组{req['module']}")
+        if (req.get('potentiality') or 0) > 1 and not have.get('potential'):
+            checks.append(f"{name}需潜能{req['potentiality']}")
     return checks
 
 
@@ -371,6 +401,9 @@ def validate(c, sid):
         raise ValueError('作业关卡不匹配')
     for ops in [c.get('opers') or []] + [g['opers'] for g in (c.get('groups') or [])]:
         for op in ops:
+            skill = op.get('skill', 0)
+            if type(skill) is not int or skill not in (0, 1, 2, 3):
+                raise ValueError('技能编号应为 0、1、2 或 3')
             req = op.get('requirements') or {}
             if 'elite' in req and req['elite'] < minimum_elite(op):
                 raise ValueError(f"{op['name']}的精英化与技能或模组要求冲突")
@@ -381,8 +414,11 @@ def validate(c, sid):
         kind = a.get('type', 'Deploy').lower()
         if kind not in ACTIONS:
             raise ValueError('跳过未知动作或自由点击、滑动脚本')
-        if kind in ('deploy', '部署') and (not a.get('name') or len(a.get('location', [])) != 2):
-            raise ValueError('部署指令缺少干员或坐标')
+        if kind in ('deploy', '部署'):
+            loc = a.get('location')
+            if (not a.get('name') or not isinstance(loc, list) or len(loc) != 2
+                    or any(type(v) is not int or v < 0 for v in loc)):
+                raise ValueError('部署指令缺少干员或坐标无效')
 
 
 def plans(code, sid, cands, box):

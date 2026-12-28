@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import tkinter as tk
+import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from urllib.parse import urlsplit
@@ -16,6 +17,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ark_advisor as ai
 import ark_jobs as jobs
+import ark_updates as updates
 
 BG = "#F0F4F8"
 WHITE = "#FFFFFF"
@@ -27,7 +29,7 @@ MINT = "#60E0BE"
 PANEL = "#E4ECF7"
 FONT = "Microsoft YaHei UI"
 SETTINGS = jobs.HOME / "device.json"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 DEFAULT_ADDR = "127.0.0.1:5555"
 
 
@@ -202,6 +204,9 @@ class App:
         self.snapshot = None
         self.demo = False
         self.busy = False
+        self.operation = ""
+        self.sequence = 0
+        self.closing = False
         self.events = queue.Queue()
         self.stop = threading.Event()
         self.pages = {}
@@ -223,6 +228,9 @@ class App:
         label(rail, "桌面版    v" + VERSION, 9, "#A6BED8").pack(
             side="bottom", padx=18, pady=22, anchor="w"
         )
+        self.update_btn = button(rail, "检查更新", self.check_update)
+        self.update_btn.config(bg="#213E5C", fg=MINT)
+        self.update_btn.pack(side="bottom", fill="x", padx=15, pady=4)
         self.stop_btn = button(rail, "停止本地任务", self.abort)
         self.stop_btn.pack(side="bottom", fill="x", padx=15, pady=4)
         self.stop_btn.config(state="disabled", bg="#213E5C", fg=WHITE, disabledforeground="#7993AD")
@@ -265,6 +273,10 @@ class App:
             label(page, hint, 10, SUB).pack(anchor="w", pady=(3, 15))
             build(page)
         self.switch()
+        for v in (self.stage, self.mode, *self.device.values(), *self.costs.values(), self.observe):
+            v.trace_add("write", self.invalidate_plan)
+        for v in (self.provider, self.key, self.base, self.model, self.goal, self.direct):
+            v.trace_add("write", self.invalidate_advice)
         self.show("单关作战")
         root.after(120, self.poll)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -522,64 +534,158 @@ class App:
             messagebox.showinfo("正在处理", "请等当前任务结束后再操作。")
         return self.busy
 
-    def submit(self, message, func, done, local=False):
+    def check_update(self):
+        if self.busy_check():
+            return
+
+        def ready(release):
+            if release is None:
+                self.status.set("当前版本已是最新稳定版。")
+                messagebox.showinfo("检查更新", f"当前版本 v{VERSION}，已经是最新稳定版。")
+                return
+            self.status.set("可更新到 v" + release.version)
+            program = Path(sys.executable)
+            if (
+                not getattr(sys, "frozen", False)
+                or program.name.lower() != updates.EXE.lower()
+                or not release.url
+            ):
+                if messagebox.askyesno(
+                    "发现新版本", f"发现 v{release.version}。当前安装需要手动更新，打开 GitHub 发布页吗？"
+                ):
+                    webbrowser.open(release.page)
+                return
+            if not messagebox.askyesno(
+                "更新小白方舟助手",
+                f"v{VERSION}  →  v{release.version}    约 {release.size / 1048576:.1f} MB\n\n"
+                "从项目 GitHub 下载并核对补丁，替换程序和说明文件。旧文件备份在原目录。"
+                "更新成功后窗口会关闭，请手动重新打开。设备设置与干员库会保留，密钥需重新填写。\n\n现在更新吗？",
+                default="no",
+            ):
+                return
+
+            def installed(backup):
+                messagebox.showinfo(
+                    "补丁已安装",
+                    f"已更新到 v{release.version}。\n旧版保存在 {backup}。\n请重新双击 XiaobaiArk.exe。",
+                )
+                self.key.set("")
+                self.closing = True
+                self.root.destroy()
+
+            self.submit(
+                "正在校验和安装补丁，请勿关闭窗口…",
+                lambda: updates.install(program.parent, VERSION, release),
+                installed,
+                update=True,
+            )
+
+        self.submit("正在查询 GitHub 稳定版…", lambda: updates.latest(VERSION), ready, update=True)
+
+    def invalidate_plan(self, *_):
+        if self.rows and not self.demo and self.snapshot != self.inputs():
+            self.clear_rows()
+            self.write("设置已经改变。请重新查询或导入作业，以便核对当前关卡、阵容和后备。")
+            self.status.set("旧预检已清除，请重新预检。")
+
+    def invalidate_advice(self, *_):
+        if self.rows and self.recommendation is not None:
+            self.recommendation = None
+            self.details()
+            self.status.set("偏好或服务已变更，旧推荐已清除。")
+
+    def submit(self, message, func, done, local=False, update=False):
         self.busy = True
+        self.operation = "local" if local else "update" if update else "model"
+        self.sequence += 1
+        ticket = self.sequence
         self.stop.clear()
         self.status.set(message)
         self.indicator.config(fg=BLUE)
-        self.stop_btn.config(state="normal" if local else "disabled")
+        self.stop_btn.config(
+            state="disabled" if update else "normal",
+            text="停止等待" if self.operation == "model" else "停止本地任务",
+        )
 
         def task():
             try:
                 value = func()
-                self.events.put(("done", (done, value)))
+                self.events.put((ticket, "done", (done, value)))
             except Exception as exc:  # noqa: BLE001  后台任务统一转为 UI 状态
                 msg = (
                     str(exc)
                     if local or isinstance(exc, ai.AdvisorError)
                     else "请求失败，请检查网络或服务设置。"
                 )
-                self.events.put(("error", msg))
+                if update:
+                    msg = (
+                        str(exc)
+                        if isinstance(exc, ValueError)
+                        else "更新失败，请检查安装目录权限或从 GitHub 发布页手动下载。"
+                    )
+                self.events.put((ticket, "error", msg))
 
         threading.Thread(target=task, daemon=True).start()
+
+    def finish_busy(self):
+        self.busy = False
+        self.operation = ""
+        self.indicator.config(fg="#108168")
+        self.stop_btn.config(state="disabled", text="停止本地任务")
 
     def poll(self):
         try:
             while True:
-                kind, value = self.events.get_nowait()
+                ticket, kind, value = self.events.get_nowait()
+                if ticket != self.sequence:
+                    continue
                 if kind == "progress":
                     self.status.set(value)
                     continue
-                self.busy = False
-                self.indicator.config(fg="#108168")
-                self.stop_btn.config(state="disabled")
+                was_update = self.operation == "update"
+                self.finish_busy()
                 if kind == "error":
                     self.status.set(value.split("\n")[0][:82])
-                    messagebox.showwarning("未完成", value)
+                    if was_update:
+                        if messagebox.askyesno("更新未完成", value + "\n\n打开 GitHub 发布页吗？"):
+                            webbrowser.open(updates.ROOT)
+                    else:
+                        messagebox.showwarning("未完成", value)
                 else:
                     callback, data = value
                     callback(data)
         except queue.Empty:
             pass
         finally:
-            self.root.after(120, self.poll)
+            if not self.closing:
+                self.root.after(120, self.poll)
 
     def abort(self):
-        if self.busy and messagebox.askyesno(
+        if self.operation == "model":
+            self.sequence += 1
+            self.finish_busy()
+            self.status.set("已停止等待。已发出的 API 请求仍可能计费，迟到的回复会被丢弃。")
+        elif self.operation == "local" and messagebox.askyesno(
             "停止本地任务", "立即结束当前任务？已发生的操作和消耗无法撤销，请手动接管游戏。"
         ):
             self.stop.set()
 
     def close(self):
-        if self.busy and self.stop_btn["state"] == "normal":
+        if self.operation == "update":
+            messagebox.showinfo("正在更新", "请等待本次更新操作完成。")
+            return
+        if self.operation == "local":
             self.abort()
             return
+        self.closing = True
         self.key.set("")
         self.root.destroy()
 
     def local(self, job, done):
         def run():
-            return launch_worker(job, lambda s: self.events.put(("progress", s)), self.stop)
+            return launch_worker(
+                job, lambda s: self.events.put((self.sequence, "progress", s)), self.stop
+            )
 
         self.submit("正在启动独立的本地任务…", run, done, True)
 
@@ -714,6 +820,10 @@ class App:
         self.clear_rows()
 
         def ready(result):
+            if snapshot != self.inputs():
+                self.write("预检期间设置有变动，请重新查询或导入。")
+                self.status.set("已忽略旧设置的预检结果。")
+                return
             self.load_rows(result["rows"], snapshot)
             if result["skipped"]:
                 self.status.set(f"已通过 {len(self.rows)} 份，另有 {len(result['skipped'])} 份不匹配。")
@@ -795,11 +905,18 @@ class App:
         if not r or self.demo:
             messagebox.showinfo("本地作业", "请先预检真实作业。演示数据只有统计摘要。")
             return
+        try:
+            content = Path(r["file"]).read_text("utf-8")
+        except (OSError, UnicodeError):
+            self.clear_rows()
+            self.write("作业副本已移走或无法读取，请重新预检。")
+            self.status.set("原候选已失效。")
+            return
         win = tk.Toplevel(self.root)
         win.title("完整作业副本  /  " + r["title"])
         text = tk.Text(win, wrap="char", font=("Consolas", 10))
         text.pack(fill="both", expand=True)
-        text.insert("1.0", Path(r["file"]).read_text("utf-8"))
+        text.insert("1.0", content)
         text.config(state="disabled")
 
     def run(self):

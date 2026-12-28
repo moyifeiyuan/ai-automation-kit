@@ -1,5 +1,6 @@
 """桌面端的单次作业进程，不接收模型配置和凭据。"""
 
+import copy
 import io
 import json
 import os
@@ -55,6 +56,9 @@ def setup(job):
         adb_call("connect", addr)
         if adb_call("-s", addr, "get-state").stdout.strip() != b"device":
             raise ValueError("无法连接。请打开模拟器并核对 ADB 路径、端口与设备授权。")
+        import ark_adverse
+
+        ark_adverse.front()
 
 
 def validate_mode(code, mode):
@@ -77,8 +81,17 @@ def preview(job, source, box, sid, chars):
     if (mode == "Raid" and difficulty not in (2, 3)) or (mode != "Raid" and difficulty == 2):
         raise ValueError("作业难度不匹配。")
     config = None
-    plan = source
+    plan = copy.deepcopy(source)
     requests = job.get("rescue", [])
+    # 将本地匹配的每组人选固定在本次副本中，让预检、模型统计和实际编队一致。
+    reserved = {name for name, _ in requests}
+    available = {name: op for name, op in box.items() if name not in reserved}
+    missing, _, resolved = ark.resolve_members(plan, available)
+    if missing:
+        raise ValueError("缺少可用干员、已留作后备或练度不足 · " + "、".join(missing))
+    fixed = len(plan.get("opers") or [])
+    for group, chosen in zip(plan.get("groups") or [], resolved[fixed:], strict=True):
+        group["opers"] = [chosen]
     if job.get("observe") and not requests:
         raise ValueError("请先填写至少一名后备的费用。")
     if requests:
@@ -86,7 +99,7 @@ def preview(job, source, box, sid, chars):
             raise ValueError("预防补位仅支持指定主线险地。")
         import ark_assist
 
-        config = ark_assist.prepare(job["code"], source, box, requests)
+        config = ark_assist.prepare(job["code"], plan, box, requests)
         plan = config[0]
     missing, weak, assigned = ark.evaluate(plan, box)
     if missing:
@@ -113,7 +126,7 @@ def preview(job, source, box, sid, chars):
         return op["name"] + " S" + str(op.get("skill") or "?")
 
     names = [describe(op) for op in plan.get("opers") or []]
-    names.extend(" / ".join(describe(op) for op in group["opers"]) for group in plan.get("groups") or [])
+    names.extend(describe(group["opers"][0]) for group in plan.get("groups") or [])
     notes = checks + ["核对练度 · " + n for n in weak]
     if config:
         notes.extend(
@@ -133,6 +146,21 @@ def preview(job, source, box, sid, chars):
         plan,
         config,
     )
+
+
+def check_map(sid, plan):
+    """普通固定地图还需核对坐标上界。换场作业各段地图不同，保留核心判断。"""
+    if any(a.get("type", "").lower() in ("movecamera", "移动镜头") for a in plan["actions"]):
+        return
+    path = ark.MAA_DIR / "resource/Arknights-Tile-Pos" / f"{sid}-obt-main-level_{sid}.json"
+    if not path.is_file():
+        return
+    board = json.loads(path.read_text("utf-8-sig"))
+    for act in plan["actions"]:
+        if act.get("type", "Deploy").lower() in {"deploy", "部署"}:
+            x, y = act["location"]
+            if x >= board["width"] or y >= board["height"]:
+                raise ValueError("部署坐标超出地图，请复核作业。")
 
 
 def shortlist(job, progress):
@@ -165,6 +193,7 @@ def shortlist(job, progress):
             else:
                 source = json.loads(Path(ref).read_text("utf-8-sig"))
             item, plan, _ = preview(job, source, box, sid, chars)
+            check_map(sid, plan)
             sig = json.dumps([plan.get("opers"), plan.get("groups"), plan["actions"]], sort_keys=True)
             if sig in seen:
                 continue
@@ -194,7 +223,12 @@ def launch(job, progress):
     chars = json.loads((ark.MAA_DIR / "resource/battle_data.json").read_text("utf-8-sig"))["chars"]
     old = job["row"]
     item, plan, config = preview(job, old["source"], box, sid, chars)
-    if any(item[k] != old[k] for k in item) or json.loads(Path(old["file"]).read_text("utf-8")) != plan:
+    check_map(sid, plan)
+    try:
+        saved = json.loads(Path(old["file"]).read_text("utf-8"))
+    except (ValueError, OSError) as exc:
+        raise ValueError("预检副本丢失或损坏，请重新预检。") from exc
+    if any(item[k] != old[k] for k in item) or saved != plan:
         raise ValueError("本地作业或阵容发生变化，请重新预检。")
     if mode != "Exercise" and any(ark.WORK.glob(f"{code}_*_{mode}_*/verified.json")):
         raise ValueError("本模式已有通关记录，不会重复启动。")
@@ -205,6 +239,7 @@ def launch(job, progress):
         ark.save(out / "plan.json", plan)
         ok = ark_adverse.play(code, out, config, job.get("observe", False))
     else:
+        ark_adverse.front()
         path = ark.WORK / f"prepared_{time.time_ns()}.json"
         ark.save(path, plan)
         ok = ark_prepared.run(code, path, mode, True)
