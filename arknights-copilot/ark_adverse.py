@@ -1,0 +1,141 @@
+"""主线险地单关助手。默认离线预览，--start 从已展开的红色险地详情页开始。"""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ark_firstclear as ark
+import ark_prepared as prep
+import ark_stage
+from ark_patch import reinforce
+
+
+def prepare(args):
+    if not re.fullmatch(r"\d{1,2}-\d{1,2}", args.code):
+        raise ValueError("需要数字主线关卡号")
+    sid, _ = ark.stage_id(args.code)
+    if not re.fullmatch(r"main_\d+[-_]\d+", sid):
+        raise ValueError("仅适用于标准主线地图")
+    data = json.loads(args.plan.read_text("utf-8-sig"))
+    ark.validate(data, sid)
+    if any(a.get("type", "Deploy").lower() in {"checkifstartover", "检查重开"}
+           for a in data["actions"]):
+        raise ValueError("单局流程不接受自动重开")
+    if args.add:
+        name, skill, x, y, direction = args.add
+        tilefile = ark.MAA_DIR / "resource/Arknights-Tile-Pos" / f"{sid}-obt-main-level_{sid}.json"
+        grid = json.loads(tilefile.read_text("utf-8-sig"))["tiles"]
+        data = reinforce(data, name, int(skill), int(x), int(y), direction, grid,
+                         ready=args.ready, after=args.after,
+                         reserves=[(op, int(no)) for op, no in args.bench])
+    elif args.ready or args.after or args.bench:
+        raise ValueError("--ready、--after 和 --bench 需要配合 --add")
+    ark.validate(data, sid)
+    if len(data.get("opers") or []) + len(data.get("groups") or []) > 12:
+        raise ValueError("编队超过 12 人")
+    roster = ark.load_box()
+    missing, weak, assigned = ark.evaluate(data, roster)
+    if missing:
+        raise ValueError("缺少可用干员 " + str(missing))
+    print("阵容初筛", assigned, "低练度", weak, "需核对", ark.pending_checks(data, roster))
+    print("动作顺序", " → ".join(a.get("name") or a.get("type", "Deploy") for a in data["actions"]))
+    return data
+
+
+def front():
+    win = subprocess.check_output([ark.ADB, "-s", ark.ADDRESS, "shell", "dumpsys", "window"], timeout=5)
+    if not any(b"mCurrentFocus=" in s and b"com.hypergryph.arknights/" in s for s in win.splitlines()):
+        raise RuntimeError("未确认国服游戏在前台")
+
+
+def verify(im, code, words):
+    path = "Battle/StageDrops/StageDrops-Stars-Adverse.png"
+    mark = prep.score(im, path, (0, 130, 560, 327))
+    if mark >= .86 and code in [ark_stage.normalize(s) for s in words(im[12:170, 20:405])]:
+        return mark
+    return None
+
+
+def play(code, out):
+    from rapidocr_onnxruntime import RapidOCR
+    ocr = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+
+    def words(im):
+        return [ark_stage.normalize(r[1]) for r in ocr(im)[0] or []]
+
+    front()
+    first = prep.frame()
+    time.sleep(.35)
+    second = prep.frame()
+    entry = ark_stage.verified_pair(first, second, words, code)
+    print("险地已核对", entry, flush=True)
+    prep.shot(out / "detail.png", second)
+    front()
+    im = prep.raw_frame()
+    h, w = im.shape[:2]
+    import cv2
+    if ark_stage.inspect(cv2.resize(im, (1280, 720)), words, code) != entry:
+        raise RuntimeError("无法再次核实详情")
+    front()
+    subprocess.check_call([ark.ADB, "-s", ark.ADDRESS, "shell", "input", "tap",
+                           str(round(w * 1140 / 1280)), str(round(h * 653 / 720))], timeout=5)
+    time.sleep(1.7)
+    front()
+    if prep.mode(prep.frame()) != "Normal":
+        raise RuntimeError("未能确认橙色编队页")
+    m = ark.Maa()
+    front()
+    if prep.mode(prep.frame()) != "Normal":
+        raise RuntimeError("编队画面已变化")
+    events = m.run("Copilot", dict(filename=str(out / "plan.json"), formation=True,
+                   formation_index=4, support_unit_usage=0, add_trust=False,
+                   ignore_requirements=False, use_sanity_potion=False,
+                   loop_times=1, is_raid=False), timeout=1200)
+    ark.save(out / "callbacks.json", events)
+    started = any(msg == 20002 and ark.node(d) == "BattleStartNormal" for msg, d in events)
+    if not started or ark.result(events)[0] in ("error", "lost"):
+        print("启动或作战异常，需人工复核", ark.result(events)[1])
+        return False
+    for _ in range(55):
+        front()
+        im = prep.frame()
+        mark = verify(im, code, words)
+        if mark is not None:
+            prep.shot(out / "stars.png", im)
+            ark.save(out / "verified.json", dict(code=code, mode="Adverse", score=mark))
+            print("已核实险地结算", code)
+            return True
+        time.sleep(.85)
+    print("未确认结算，请检查现场。不会重开。")
+    return False
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("code")
+    parser.add_argument("plan", type=Path)
+    parser.add_argument("--add", nargs=5, metavar=("NAME", "SKILL", "X", "Y", "DIR"))
+    parser.add_argument("--ready", action="store_true", help="新干员就绪即开，限适用的主动技能")
+    parser.add_argument("--after", help="紧跟这名干员部署，默认放在摆完挂机前")
+    parser.add_argument("--bench", nargs=2, action="append", default=[], metavar=("NAME", "SKILL"))
+    parser.add_argument("--start", action="store_true", help="改动第四队并消耗理智启动一局")
+    args = parser.parse_args()
+    data = prepare(args)
+    out = ark.WORK / f"{args.code}_{time.time_ns()}_Adverse_run"
+    out.mkdir(exist_ok=False, parents=True)
+    ark.save(out / "plan.json", data)
+    print("作业副本", out / "plan.json")
+    if not args.start:
+        print("离线预览完成。请核对条件、技能、费用、地形和部署上限。")
+        return True
+    if any(ark.WORK.glob(f"{args.code}_*_Adverse_*/verified.json")):
+        raise RuntimeError("已有险地成功记录，停止")
+    return play(args.code, out)
+
+
+if __name__ == "__main__":
+    sys.exit(0 if main() else 1)

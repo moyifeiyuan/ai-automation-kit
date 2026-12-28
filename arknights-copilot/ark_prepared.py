@@ -7,16 +7,20 @@ import argparse, json, subprocess, time, hashlib
 import cv2
 import numpy as np
 
-def frame():
+def raw_frame():
     raw = subprocess.check_output([ark.ADB, '-s', ark.ADDRESS, 'exec-out', 'screencap', '-p'], timeout=10)
     img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
     if img is None or img.shape[1] * 9 != img.shape[0] * 16:
         raise RuntimeError('截图异常或不是横屏 16:9')
-    return cv2.resize(img, (1280,720), interpolation=cv2.INTER_AREA)
+    return img
+
+
+def frame():
+    return cv2.resize(raw_frame(), (1280,720), interpolation=cv2.INTER_AREA)
 
 def score(img, name, box):
     x,y,w,h = box
-    template = cv2.imread(str(ark.MAA_DIR/'resource/template'/name))
+    template = cv2.imdecode(np.fromfile(ark.MAA_DIR/'resource/template'/name, dtype=np.uint8), 1)
     if template is None:
         raise RuntimeError('缺少 MAA 识别模板 ' + name)
     return float(cv2.minMaxLoc(cv2.matchTemplate(img[y:y+h,x:x+w],template,cv2.TM_CCOEFF_NORMED))[1])
@@ -38,6 +42,8 @@ def run(code,plan,kind,start):
     raw=plan.read_bytes()
     data=json.loads(raw)
     ark.validate(data,sid)
+    if any(a.get('type', '').lower() in ('checkifstartover', '检查重开') for a in data['actions']):
+        raise ValueError('单局模式拒绝包含重开指令的作业')
     if kind=='Raid' and data.get('difficulty') not in (2,3):
         raise ValueError('作业没有声明支持突袭')
     if kind!='Raid' and data.get('difficulty')==2:
@@ -73,7 +79,11 @@ def run(code,plan,kind,start):
     for i in range(20):
         im=frame()
         stars=score(im,'Battle/StageDrops/StageDrops-Stars-'+template+'.png',(20,160,550,280))
-        if stars>=.82:
+        accepted = stars >= .86
+        if kind != 'Raid':
+            two = score(im,'Battle/StageDrops/StageDrops-Stars-2.png',(20,160,550,280))
+            accepted = stars >= .88 and stars > two + .012
+        if accepted:
             ids=[t[1].strip().upper().replace(' ','') for t in ocr(im[12:165,20:405])[0] or []]
             if code in ids:
                 shot(out/'stars.png',im)

@@ -1,6 +1,6 @@
 # AI 自动化工具包
 
-让 AI（Claude Code、Trae、Cursor 等）直接操作电子工程软件和开发流程的几个小工具。每个子目录都可以单独使用，部署方法见各自的 README。
+让 AI（Claude Code、Trae、Cursor 等）操作电子工程软件、开发流程和本地模拟器的几个小工具。每个子目录都可以单独使用，部署方法见各自的 README。
 
 | 目录 | 是什么 | 介绍文章 |
 |---|---|---|
@@ -10,6 +10,7 @@
 | [tia-portal-mcp](tia-portal-mcp/) | 西门子博途 TIA Portal V21 的 MCP 服务器：打开工程、导出导入程序块、建变量表、编译读报错 | [知乎](https://zhuanlan.zhihu.com/p/2117068943911396289) |
 | [claude-pet](claude-pet/) | 跟着 Claude Code 状态做动作的 Windows 任务栏桌宠 | [知乎](https://zhuanlan.zhihu.com/p/2114434530023039775) |
 | [matlab-mcp-guide](matlab-mcp-guide/) | MathWorks 官方 MATLAB / Simulink MCP 的中文部署指南和踩坑记录（不含官方代码） | [知乎](https://zhuanlan.zhihu.com/p/2114433788029702965) |
+| [arknights-copilot](arknights-copilot/) | 《小白值班记》02–03，MAA 单关作业预检、险地首通核对、补强与路障冷却复盘 | [第三期使用方法](arknights-copilot/EP03.md) |
 
 ## 下载
 

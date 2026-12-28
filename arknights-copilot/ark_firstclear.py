@@ -205,7 +205,7 @@ def load_box():
 
 def stage_id(code):
     ov = json.loads((MAA_DIR / 'resource/Arknights-Tile-Pos/overview.json').read_text(encoding='utf-8'))
-    for v in ov.values():
+    for v in sorted(ov.values(), key=lambda entry: '#' in entry.get('stageId', '')):
         if v.get('code', '').upper() == code.upper() and '#f#' not in v.get('stageId', ''):
             return v['stageId'], v.get('name', '')
     raise RuntimeError(f'MAA 关卡表里没有 {code}，请检查资源版本')

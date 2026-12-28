@@ -5,3 +5,7 @@ operbox.json
 *.png
 *.log
 *.jsonl
+*.jpg
+*.mp4
+*.json
+v2data/
