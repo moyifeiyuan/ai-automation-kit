@@ -10,6 +10,7 @@ import ark_discover as discover
 import ark_jobs as jobs
 import ark_materials as mats
 import ark_pilot as pilot
+import ark_persona as persona
 
 
 class Assistant:
@@ -17,6 +18,10 @@ class Assistant:
         self.app, self.u = a, u
         self.previous = self.connected = self.next_action = None
         self.input = tk.StringVar()
+        self.voice_file = u.SETTINGS.with_name("persona.json")
+        self.voice_id = persona.load(self.voice_file)
+        self.voice_name = tk.StringVar(value=persona.NAMES[self.voice_id])
+        self.turns = {}
         pane = u.card(page)
         top = u.frame(pane)
         top.pack(fill="x")
@@ -43,6 +48,10 @@ class Assistant:
         tools = u.frame(chat)
         tools.pack(fill="x")
         u.label(tools, "小白", 12, u.INK, True).pack(side="left")
+        u.label(tools, "人格", 9, u.SUB).pack(side="left", padx=(12, 5))
+        self.selector = u.combo(tools, self.voice_name, persona.NAMES, width=10)
+        self.selector.pack(side="left")
+        self.selector.bind("<<ComboboxSelected>>", self.choose_voice)
         u.button(tools, "新对话", self.clear).pack(side="right")
         for title, cmd in (("同步账号", self.sync), ("检查设备", self.detect), ("今日战报", self.report)):
             u.button(tools, title, cmd).pack(side="right", padx=(0, 6))
@@ -72,6 +81,7 @@ class Assistant:
         row = u.frame(chat)
         row.pack(fill="x")
         u.button(row, "发送", self.send, True).pack(side="right", padx=(9, 0))
+        u.button(row, "闲聊", lambda: self.send(chat=True)).pack(side="right", padx=(9, 0))
         self.editor = u.entry(row, self.input)
         self.editor.pack(fill="x", expand=True)
         self.editor.bind("<Return>", lambda _: self.send())
@@ -81,6 +91,23 @@ class Assistant:
             var.trace_add("write", self.device_changed)
         self.clear()
         self.changed()
+
+    @property
+    def voice(self):
+        return persona.VOICES[self.voice_id]
+
+    def choose_voice(self, _event=None):
+        index = self.selector.current()
+        if self.app.busy or index < 0 or index == self.voice_id:
+            self.voice_name.set(self.voice.name)
+            return
+        self.voice_id = index
+        self.editor.focus_set()
+        self.write(self.voice.welcome if not self.next_action else f"已切换为「{self.voice.name}」，上方计划保持不变。")
+        try:
+            persona.save(self.voice_file, index)
+        except OSError:
+            self.write("人格偏好未能保存，本次选择仍有效。", warning=True)
 
     def device_changed(self, *_):
         self.action()
@@ -111,9 +138,9 @@ class Assistant:
         self.log.config(state="normal")
         self.log.delete("1.0", "end")
         self.log.config(state="disabled")
-        self.write("博士，下面的示例可以直接发送，本机解析不花 Token。\n"
-                   "复杂指令请先选择服务商、填密钥，点「开始配置」。"
-                   if self.connected is None else "已清空对话。告诉我新的目标吧。")
+        self.turns.clear()
+        self.write(self.voice.welcome + "\n示例可直接发送。点「闲聊」只聊天，不操作游戏。"
+                   + ("联网需先配置模型。" if self.connected is None else ""))
 
     def changed(self, *_):
         self.connected = self.previous = None
@@ -127,7 +154,7 @@ class Assistant:
         except ValueError:
             host = "无效地址"
         self.badge.config(text="待连接", fg=u.SUB)
-        self.privacy.config(text=f"{host[:45]}   ·   密钥仅本次有效。本地优先，联网会发送指令和上个目标。")
+        self.privacy.config(text=f"{host[:45]}   ·   密钥仅本次有效。联网任务带上个目标，闲聊只发本句和人格，可能计费。")
 
     def provider(self, name):
         if not self.app.busy_check() and name != self.app.provider.get():
@@ -246,13 +273,40 @@ class Assistant:
                 self.present(resume)
         a.submit("正在同步干员和仓库…", work, done, local=True)
 
-    def send(self):
+    def chat_turn(self, text, cfg, line):
+        a = self.app
+        if line is None and self.connected != cfg:
+            self.write("自由闲聊需要先配置模型。也可以直接发「你好」或「来一碗炒饭」试试本机回复。")
+            return
+        # 旧计划不再有可点击的执行按钮。保留结构化目标，以便继续修改预算等参数。
+        self.write(text, me=True)
+        self.input.set("")
+        if line is not None:
+            a.meter.local = True
+            a.refresh_meter()
+            self.write(line)
+            a.status.set("本机闲聊 · 0 Token · 未执行任务")
+            return
+        index = self.voice_id
+
+        def ready(reply):
+            if cfg != a.config() or self.connected != cfg or index != self.voice_id:
+                self.write("模型或人格已切换，已丢弃旧回复。", warning=True)
+                return
+            self.write("〔闲聊〕" + reply)
+            a.status.set("闲聊结束 · 未执行任务")
+
+        a.submit("小白正在回复闲聊…", lambda: persona.chat(cfg, index, text), ready)
+
+    def send(self, chat=False):
         a = self.app
         if a.busy_check():
             return
         text = self.input.get().strip()
         cfg = a.config()
         if not text:
+            if chat:
+                self.fill("来一碗炒饭")
             return
         if pilot.SECRET.search(text) or (len(cfg.key) >= 6 and cfg.key in text):
             self.input.set("")
@@ -263,6 +317,9 @@ class Assistant:
             return
         previous = self.previous
         self.action()
+        line = persona.smalltalk(self.voice_id, text, self.turns)
+        if line is not None or chat:
+            return self.chat_turn(text, cfg, line)
         try:
             local = pilot.local_plan(text, previous)
         except ValueError as exc:
@@ -333,7 +390,7 @@ class Assistant:
                         msg += "\n库存缓存估算 · " + mats.plan_text(goals, mats.inventory(stock))
                 if p["enabled"]:
                     msg += "\n保存将替换原日常计划，按本机时间执行。"
-                self.write(msg)
+                self.write(self.voice.plan + msg)
                 def apply_daily():
                     if a.device_config() != device:
                         raise ValueError("设备已更改，请重新生成计划。")
@@ -355,7 +412,7 @@ class Assistant:
                 return self.training(plan, roster)
             goal = plan["goal"]
             if kind == "single":
-                self.write(f"{plan['stage']} · {jobs.MODES[plan['mode']]}，按「{goal}」筛选作业。需自行核对关卡和配队。")
+                self.write(self.voice.plan + f"{plan['stage']} · {jobs.MODES[plan['mode']]}，按「{goal}」筛选作业。需自行核对关卡和配队。")
                 def single():
                     if a.device_config() != device:
                         raise ValueError("设备已更改，请重新核对。")
@@ -383,7 +440,7 @@ class Assistant:
             note += "\n使用适配技能就绪即开。请核对首关未通关，预检后再确认开战。"
             if remaining:
                 note += f"\n按本地记录分段，这一段之后还有 {remaining} 关。可直接告诉我从哪一关开始。"
-            self.write(note)
+            self.write(self.voice.plan + note)
             def queue():
                 if a.device_config() != device:
                     raise ValueError("设备已更改，请重新核对。")
@@ -423,6 +480,7 @@ class Assistant:
         title = f"{name} · 精{target[0]} {target[1]}级 · 技能{target[2]}级"
         if wanted:
             title += f" · S{skill} 专{wanted}"
+        title = self.voice.plan + title
         if None in current or (wanted and owned is None) or not panel.catalog or not (Path(panel.catalog) / "character.json").is_file():
             self.write(title + "\n目标已填好。缺少的当前练度或本地资料需要补齐。只计算材料，不会直接养成。")
             def fields(nums):
