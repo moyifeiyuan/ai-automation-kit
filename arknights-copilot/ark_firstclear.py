@@ -104,7 +104,7 @@ def stuck(events, elapsed=0):
 
 
 class Maa:
-    def __init__(self, offline=False):
+    def __init__(self, offline=False, work=None):
         if not (MAA_DIR/'Python/asst/asst.py').is_file():
             raise RuntimeError('请设置 MAA_DIR 并准备版本匹配的 Python/asst')
         from asst.asst import Asst
@@ -112,7 +112,8 @@ class Maa:
         self.events = []
         self.changed = threading.Event()
         self.offline = offline
-        self.file = WORK / ('check_events.jsonl' if offline else 'maa_events.jsonl')
+        work = WORK if work is None else Path(work)
+        self.file = work / ('check_events.jsonl' if offline else 'maa_events.jsonl')
 
         @Asst.CallBackType
         def cb(msg, details, arg):
@@ -129,7 +130,7 @@ class Maa:
                 pass
 
         self._cb = cb
-        user_dir = WORK / ('check_core' if offline else 'live_core')
+        user_dir = work / ('check_core' if offline else 'live_core')
         user_dir.mkdir(exist_ok=True)
         if not Asst.load(path=str(MAA_DIR), user_dir=str(user_dir)):
             raise RuntimeError('MAA 资源加载失败')

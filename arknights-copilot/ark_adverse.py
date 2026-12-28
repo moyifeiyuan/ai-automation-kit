@@ -38,6 +38,18 @@ def prepare(args):
     if len(data.get("opers") or []) + len(data.get("groups") or []) > 12:
         raise ValueError("编队超过 12 人")
     roster = ark.load_box()
+    args.assist = None
+    if getattr(args, "rescue", None):
+        import ark_assist
+        args.assist = ark_assist.prepare(args.code, data, roster, args.rescue, args.bench)
+        data, reserves, _, moves = args.assist
+        for op in reserves:
+            print("后备", op["name"], "技能", op["skill"], "首次费用", op["cost"])
+        for name, choices in moves.items():
+            if choices:
+                print("保护", name, [(m.name, m.tile, m.direction) for m in choices])
+    elif getattr(args, "watch_only", False):
+        raise ValueError("--watch-only 必须搭配 --rescue")
     missing, weak, assigned = ark.evaluate(data, roster)
     if missing:
         raise ValueError("缺少可用干员 " + str(missing))
@@ -60,7 +72,7 @@ def verify(im, code, words):
     return None
 
 
-def play(code, out):
+def play(code, out, assist=None, watch_only=False):
     from rapidocr_onnxruntime import RapidOCR
     ocr = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
 
@@ -87,14 +99,23 @@ def play(code, out):
     front()
     if prep.mode(prep.frame()) != "Normal":
         raise RuntimeError("未能确认橙色编队页")
-    m = ark.Maa()
+    m = ark.Maa(work=out) if assist else ark.Maa()
     front()
     if prep.mode(prep.frame()) != "Normal":
         raise RuntimeError("编队画面已变化")
-    events = m.run("Copilot", dict(filename=str(out / "plan.json"), formation=True,
-                   formation_index=4, support_unit_usage=0, add_trust=False,
-                   ignore_requirements=False, use_sanity_potion=False,
-                   loop_times=1, is_raid=False), timeout=1200)
+    watcher = None
+    if assist:
+        import ark_assist
+        watcher = ark_assist.Watcher(m, out, code, ocr, front, assist, watch_only)
+        watcher.start()
+    try:
+        events = m.run("Copilot", dict(filename=str(out / "plan.json"), formation=True,
+                       formation_index=4, support_unit_usage=0, add_trust=False,
+                       ignore_requirements=False, use_sanity_potion=False,
+                       loop_times=1, is_raid=False), timeout=1200)
+    finally:
+        if watcher:
+            watcher.finish()
     ark.save(out / "callbacks.json", events)
     started = any(msg == 20002 and ark.node(d) == "BattleStartNormal" for msg, d in events)
     if not started or ark.result(events)[0] in ("error", "lost"):
@@ -122,6 +143,10 @@ def main():
     parser.add_argument("--ready", action="store_true", help="新干员就绪即开，限适用的主动技能")
     parser.add_argument("--after", help="紧跟这名干员部署，默认放在摆完挂机前")
     parser.add_argument("--bench", nargs=2, action="append", default=[], metavar=("NAME", "SKILL"))
+    parser.add_argument("--rescue", nargs=2, action="append", metavar=("NAME", "COST"),
+                        help="按首次部署费用添加一名自动补位后备，可重复")
+    parser.add_argument("--watch-only", action="store_true",
+                        help="只记录补位建议。搭配 --start 时仍然编队并实战")
     parser.add_argument("--start", action="store_true", help="改动第四队并消耗理智启动一局")
     args = parser.parse_args()
     data = prepare(args)
@@ -134,7 +159,7 @@ def main():
         return True
     if any(ark.WORK.glob(f"{args.code}_*_Adverse_*/verified.json")):
         raise RuntimeError("已有险地成功记录，停止")
-    return play(args.code, out)
+    return play(args.code, out, args.assist, args.watch_only)
 
 
 if __name__ == "__main__":
