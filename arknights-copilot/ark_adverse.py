@@ -59,7 +59,8 @@ def prepare(args):
 
 
 def front():
-    win = subprocess.check_output([ark.ADB, "-s", ark.ADDRESS, "shell", "dumpsys", "window"], timeout=5)
+    win = subprocess.check_output([ark.ADB, "-s", ark.ADDRESS, "shell", "dumpsys", "window"],
+                                  timeout=5, creationflags=prep.ADB_FLAGS, stderr=subprocess.PIPE)
     if not any(b"mCurrentFocus=" in s and b"com.hypergryph.arknights/" in s for s in win.splitlines()):
         raise RuntimeError("未确认国服游戏在前台")
 
@@ -210,7 +211,8 @@ def play(code, out, assist=None, watch_only=False, route=None, progress=print):
         raise RuntimeError("无法再次核实详情")
     front()
     subprocess.check_call([ark.ADB, "-s", ark.ADDRESS, "shell", "input", "tap",
-                           str(round(w * 1140 / 1280)), str(round(h * 653 / 720))], timeout=5)
+                           str(round(w * 1140 / 1280)), str(round(h * 653 / 720))],
+                          timeout=5, creationflags=prep.ADB_FLAGS)
     time.sleep(1.7)
     front()
     if prep.mode(prep.frame()) != "Normal":

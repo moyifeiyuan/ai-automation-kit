@@ -1,6 +1,12 @@
-# 小白方舟助手 · 桌面版 1.3.0
+# 小白方舟助手 · 桌面版 1.3.1
 
-[下载 Windows x64 便携包](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.3.0/XiaobaiArk-v1.3.0-windows-x64.zip) · [发布记录和校验文件](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.3.0)
+[下载 Windows x64 便携包](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.3.1/XiaobaiArk-v1.3.1-windows-x64.zip) · [发布记录和校验文件](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.3.1)
+
+## 1.3.1 实机演习稳定性修复
+
+- Windows 下后台启动战斗用的 ADB 子进程。战斗取帧时，若前台检查或截图命令异常退出、超时，最多再试两次。每次都重新确认游戏在前台，连续三次失败即停止。点击和拖动不会自动重发。
+- OS-10 演习兼容把「缄默德克萨斯」读成「绒默德克萨斯」的情况，仍需核对头像与三技能「剑雨滂沱」。
+- 采用上述修复的本地构建在 MuMu 完成了一次 OS-10 全自动三星演习，助手没有调用模型，也未消耗理智。这是单次固定阵容的演习结果，无法据此估算正式作战或其他关卡的成功率。
 
 ## 1.3.0 开荒分析与 OS-10 实验演习
 
@@ -20,7 +26,7 @@
 
 五人开局，镜头转场与波次匹配时尝试接管。小白会先停止当前 MAA 作业，再尝试放置落雪防护装置，按空位和冷却情况调度两名后备，并在主力可用后尝试再部署。接管后原作业技能托管随之停止。识别不清、技能或方向面板异常时可能需要接手模拟器。未触发接管时由原作业继续。演习运行记录保存在 `%LOCALAPPDATA%\XiaobaiArk\firstclear` 下。仅核对到本关三星结算才报告成功。
 
-本地研究阶段三次演习一次三星，后两次未通关，部分步骤有人介入。三次的助手 API 账本均无新增调用。发布版已改为从本局读取画面与头像，使用历史采样验证转场与装置识别，未重新进行完整实机演习。无需提供个人样本。连接模型的推荐与聊天仍按原设置计量。
+本地研究阶段三次演习一次三星，后两次未通关，部分步骤有人介入。三次的助手 API 账本均无新增调用。1.3.0 改为从本局读取画面与头像，使用历史采样验证转场与装置识别。无需提供个人样本。连接模型的推荐与聊天仍按原设置计量。
 
 ## 1.2.6 人格与闲聊
 
@@ -94,7 +100,7 @@
 
 ## 已装旧版怎么更新
 
-- **1.0.0 用户**只需下载 [1.3.0 小补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.3.0/XiaobaiArk-v1.3.0-patch-windows-x64.zip)。先关闭助手，备份旧的 `XiaobaiArk.exe`，将补丁**解压到旧 EXE 所在文件夹**，同名文件选替换，保留原来的 `_internal`。不要单独运行补丁里的 EXE。重新打开后，左下角应显示 v1.3.0。
+- **1.0.0 用户**只需下载 [1.3.1 小补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.3.1/XiaobaiArk-v1.3.1-patch-windows-x64.zip)。先关闭助手，备份旧的 `XiaobaiArk.exe`，将补丁**解压到旧 EXE 所在文件夹**，同名文件选替换，保留原来的 `_internal`。不要单独运行补丁里的 EXE。重新打开后，左下角应显示 v1.3.1。
 - **1.0.1 及以后**点左下角 **检查更新**。看到新版本号和大小后再决定是否安装。程序只检查本仓库中方舟助手的稳定版，不在后台轮询。校验通过后替换程序和说明文件，窗口会关闭。请重新双击原位置的 `XiaobaiArk.exe`。
 - 程序内更新会在安装目录创建 `rollback-v旧版本号-…`，需要回退时退出助手，将该目录内的文件复制回上一级并替换。同一份运行库可以保留。设备设置、干员库和战斗记录不在安装目录，更新无需重扫。每次启动仍需自行填写密钥。
 - 程序通过 [GitHub Releases](https://docs.github.com/en/rest/releases/releases) 查询版本，核对[发布附件](https://docs.github.com/en/rest/releases/assets)提供的 SHA-256、字节数、文件清单和本机运行库。缺少补丁或运行库变化时，按提示下载完整包并解压到新目录，保留原目录方便回退。校验失败时不要强制覆盖。

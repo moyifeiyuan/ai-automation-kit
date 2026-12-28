@@ -65,7 +65,7 @@ def identity(eyes, panel, name):
     # OCR sometimes drops the first character. Require the unique S3 text too.
     titles = eyes.words(panel[114:248, :352])
     if name == FAST:
-        return (bool(set(titles) & {FAST, FAST[1:]})
+        return (bool(set(titles) & {FAST, FAST[1:], "绒默德克萨斯"})
                 and bool(set(eyes.words(panel[393:474, :314])) & {"剑雨滂沱", "剑雨涝沱"}))
     return name.upper() in titles
 

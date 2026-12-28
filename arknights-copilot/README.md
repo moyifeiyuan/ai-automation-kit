@@ -1,8 +1,10 @@
 # 小白值班记 02–04 · 小白方舟助手
 
-**[下载小白方舟助手 · Windows x64](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.3.0)** · [1.0.0 升级补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.3.0/XiaobaiArk-v1.3.0-patch-windows-x64.zip) · [使用与更新说明](DESKTOP.md)
+**[下载小白方舟助手 · Windows x64](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.3.1)** · [1.0.0 升级补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.3.1/XiaobaiArk-v1.3.1-patch-windows-x64.zip) · [使用与更新说明](DESKTOP.md)
 
 首次使用选完整包。1.0.1 及以后版本点左下角「检查更新」。1.0.0 用户退出助手，将补丁解压到原 EXE 所在目录，保留原来的 `_internal`。
+
+**[1.3.1 稳定性修复](DESKTOP.md)**　战斗中遇到 ADB 读取中断可自动重试，点击和拖动不重发。修复了 OS-10 演习中缄默德克萨斯的名字误识别问题。
 
 **[1.3.0 开荒分析](DESKTOP.md)**　在「单关作战」输入关卡号，点「开荒分析」查看地形，再点「更新公开数据」查看分波路线、站位建议和首领机制。分析不调用模型。OS-10 可选一次实验演习，使用固定阵容，其他关卡仅提供分析。
 

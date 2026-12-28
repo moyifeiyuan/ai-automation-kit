@@ -121,10 +121,20 @@ class Device:
         self.width = None
 
     def frame(self):
-        self.front()
-        im = prep.raw_frame()
-        self.width = im.shape[1]
-        return hud.norm(im)
+        # Only retry read-only operations. Recheck the foreground on each attempt.
+        # A lost response to an input must never cause a duplicate swipe/tap.
+        self.width = None
+        for attempt in range(3):
+            try:
+                self.front()
+                im = prep.raw_frame()
+                frame = hud.norm(im)
+                self.width = im.shape[1]
+                return frame
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+                if attempt == 2:
+                    raise RuntimeError("ADB 连续三次读取失败，已停止。请检查游戏并运行连接诊断。") from exc
+                time.sleep(.15 * (attempt+1))
 
     def input(self, kind, points, extra=()):
         require(
@@ -133,7 +143,8 @@ class Device:
         coords = [str(round(v * self.width / 1280)) for pair in points for v in pair]
         self.front()
         subprocess.check_call(
-            [ark.ADB, "-s", ark.ADDRESS, "shell", "input", kind, *coords, *extra], timeout=4
+            [ark.ADB, "-s", ark.ADDRESS, "shell", "input", kind, *coords, *extra],
+            timeout=4, creationflags=prep.ADB_FLAGS
         )
 
     def swipe(self, start, end, ms):

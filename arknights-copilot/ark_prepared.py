@@ -7,8 +7,13 @@ import argparse, json, subprocess, time, hashlib
 import cv2
 import numpy as np
 
+ADB_FLAGS = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+
 def raw_frame():
-    raw = subprocess.check_output([ark.ADB, '-s', ark.ADDRESS, 'exec-out', 'screencap', '-p'], timeout=10)
+    raw = subprocess.check_output([ark.ADB, '-s', ark.ADDRESS, 'exec-out', 'screencap', '-p'],
+                                  timeout=10, creationflags=ADB_FLAGS, stderr=subprocess.PIPE)
+    if not raw:
+        raise RuntimeError('截图为空')
     img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
     if img is None or img.shape[1] * 9 != img.shape[0] * 16:
         raise RuntimeError('截图异常或不是横屏 16:9')
