@@ -22,6 +22,7 @@ import ark_daily as daily
 import ark_daily_ui
 import ark_pilot as pilot
 import ark_pilot_ui
+import ark_scout_ui
 import ark_meter
 import ark_meter_ui
 import ark_discover as discover
@@ -37,7 +38,7 @@ MINT = "#60E0BE"
 PANEL = "#E4ECF7"
 FONT = "Microsoft YaHei UI"
 SETTINGS = jobs.HOME / "device.json"
-VERSION = "1.2.6"
+VERSION = "1.3.0"
 
 
 def sample_rows():
@@ -282,7 +283,7 @@ class App:
             (
                 "单关作战",
                 "单关作战",
-                "先选关卡与作业，再让模型比较。开始按钮只执行你选中的一份。",
+                "暂无作业时点「开荒分析」查看路线。OS-10 可在分析页试用单局演习。",
                 self.home_page,
             ),
             (
@@ -387,6 +388,9 @@ class App:
         bar.pack(fill="x", pady=(0, 9))
         self.caption = label(bar, "候选作业", 12, INK, True)
         self.caption.pack(side="left")
+        button(bar, "开荒分析", lambda: ark_scout_ui.open_panel(
+            self.root, self.device_config().get("maa"), jobs.HOME / "scout", self.stage.get(), self.os10
+        )).pack(side="left", padx=10)
         button(bar, "AI 推荐", self.recommend, True).pack(side="right")
         combo(bar, self.goal, ai.GOALS, width=10).pack(side="right", padx=10)
         label(bar, "", 10, SUB, textvariable=self.provider).pack(side="right")
@@ -435,6 +439,27 @@ class App:
         button(self.bottom, "查看作业", self.view).pack(side="right", padx=8)
         self.summary = label(self.bottom, "尚未预检    /    不会自动开战", 10, SUB)
         self.summary.pack(side="left")
+
+    def os10(self, window):
+        if self.busy_check():
+            return
+        if not messagebox.askyesno(
+            "OS-10 单局演习 · 实验功能",
+            "确认已在国服 OS-10 普通演习的蓝色 PLAN 编队页。\n"
+            "请按顺序放在前七位，核对技能后再继续。\n\n"
+            "德克萨斯 S1、圣聆初雪 S2、夜莺 S2、缄默德克萨斯 S3、"
+            "逻各斯 S1、Mon3tr S1、塔露拉 S3。\n\n"
+            "请退出其他 MAA。仅运行一次，可能消耗演习券。不会改队、用药、碎石或重开。"
+            "编队页不能核对关卡号，识别异常可能需要手动接管。\n\n"
+            "已确认关卡、队伍和技能，开始这局演习吗？",
+            parent=window, default="no"
+        ):
+            return
+        window.destroy()
+        def done(result):
+            self.status.set("OS-10 演习已结束，请核对模拟器。")
+            messagebox.showinfo("OS-10 演习", result["info"])
+        self.local({**self.device_config(), "task":"os10", "code":"OS-10", "mode":"Exercise"}, done)
 
     def field(self, parent, title, var, act=None, mask=False):
         row = frame(parent)

@@ -1,6 +1,26 @@
-# 小白方舟助手 · 桌面版 1.2.6
+# 小白方舟助手 · 桌面版 1.3.0
 
-[下载 Windows x64 便携包](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.2.6/XiaobaiArk-v1.2.6-windows-x64.zip) · [发布记录和校验文件](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.2.6)
+[下载 Windows x64 便携包](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.3.0/XiaobaiArk-v1.3.0-windows-x64.zip) · [发布记录和校验文件](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.3.0)
+
+## 1.3.0 开荒分析与 OS-10 实验演习
+
+1. 在「本机设备」配置 MAA 目录。进入「单关作战」，填写关卡号并点「开荒分析」。查看本机地图无需连接模拟器、扫描干员或填写 API Key。
+2. 首次使用请点「更新公开数据」。工具从 [ArknightsGameData](https://github.com/Kengxxiao/ArknightsGameData) 获取对应关卡和敌人图鉴。只请求公开文件，不上传截图、干员库或密钥。本地缓存位于 `%LOCALAPPDATA%\XiaobaiArk\scout`。公开数据可能滞后，地图无法对应时只显示本地地形。
+3. 切换波次查看黄线地面、蓝色虚线飞行。数字为全关拦截候选，箭头为按前方 3 × 3 估算的对空朝向。仅计算基础关卡主波次，无法还原所有传送、条件生成、突袭词条、动态障碍和位移。候选格不必全部部署。
+4. 分析本身不控制游戏。仅当关卡号为 **OS-10** 且本机地图匹配时，桌面端另有「OS-10 演习 · 实验」。这是一份固定策略，尚不能自动生成任意新关的通关作业。
+
+### 试用 OS-10 单局演习
+
+限国服、16∶9 横屏、本机 ADB 与匹配的 MAA。退出其他 MAA，关闭会抢控制的脚本。先在游戏里选择《雪山降临》OS-10 普通演习，在蓝色 PLAN 编队页按下表顺序放好七人，其余位置留空。程序不会重组编队。编队页无法自动核对关卡号、练度及全部技能，请自行确认。确认启动可能消耗演习券，程序不使用理智药或源石，不自动重开。
+
+| 顺序 | 干员及技能 |
+|---|---|
+| 1–4 | 德克萨斯 S1、圣聆初雪 S2、夜莺 S2、缄默德克萨斯 S3 |
+| 5–7 | 逻各斯 S1、Mon3tr S1、塔露拉 S3 |
+
+五人开局，镜头转场与波次匹配时尝试接管。小白会先停止当前 MAA 作业，再尝试放置落雪防护装置，按空位和冷却情况调度两名后备，并在主力可用后尝试再部署。接管后原作业技能托管随之停止。识别不清、技能或方向面板异常时可能需要接手模拟器。未触发接管时由原作业继续。演习运行记录保存在 `%LOCALAPPDATA%\XiaobaiArk\firstclear` 下。仅核对到本关三星结算才报告成功。
+
+本地研究阶段三次演习一次三星，后两次未通关，部分步骤有人介入。三次的助手 API 账本均无新增调用。发布版已改为从本局读取画面与头像，使用历史采样验证转场与装置识别，未重新进行完整实机演习。无需提供个人样本。连接模型的推荐与聊天仍按原设置计量。
 
 ## 1.2.6 人格与闲聊
 
@@ -74,7 +94,7 @@
 
 ## 已装旧版怎么更新
 
-- **1.0.0 用户**只需下载 [1.2.6 小补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.2.6/XiaobaiArk-v1.2.6-patch-windows-x64.zip)。先关闭助手，备份旧的 `XiaobaiArk.exe`，将补丁**解压到旧 EXE 所在文件夹**，同名文件选替换，保留原来的 `_internal`。不要单独运行补丁里的 EXE。重新打开后，左下角应显示 v1.2.6。
+- **1.0.0 用户**只需下载 [1.3.0 小补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.3.0/XiaobaiArk-v1.3.0-patch-windows-x64.zip)。先关闭助手，备份旧的 `XiaobaiArk.exe`，将补丁**解压到旧 EXE 所在文件夹**，同名文件选替换，保留原来的 `_internal`。不要单独运行补丁里的 EXE。重新打开后，左下角应显示 v1.3.0。
 - **1.0.1 及以后**点左下角 **检查更新**。看到新版本号和大小后再决定是否安装。程序只检查本仓库中方舟助手的稳定版，不在后台轮询。校验通过后替换程序和说明文件，窗口会关闭。请重新双击原位置的 `XiaobaiArk.exe`。
 - 程序内更新会在安装目录创建 `rollback-v旧版本号-…`，需要回退时退出助手，将该目录内的文件复制回上一级并替换。同一份运行库可以保留。设备设置、干员库和战斗记录不在安装目录，更新无需重扫。每次启动仍需自行填写密钥。
 - 程序通过 [GitHub Releases](https://docs.github.com/en/rest/releases/releases) 查询版本，核对[发布附件](https://docs.github.com/en/rest/releases/assets)提供的 SHA-256、字节数、文件清单和本机运行库。缺少补丁或运行库变化时，按提示下载完整包并解压到新目录，保留原目录方便回退。校验失败时不要强制覆盖。

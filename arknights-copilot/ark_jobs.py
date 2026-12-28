@@ -32,7 +32,7 @@ def setup(job):
     ark.WORK.mkdir(exist_ok=True, parents=True)
     ark.BOX = Path(job.get("box") or BOX)
     ark.Maa.binding = staticmethod(native_binding)
-    if job["task"] in ("scan", "run", "diagnose") or (job["task"] == "daily" and not job.get("offline")):
+    if job["task"] in ("scan", "run", "diagnose", "os10") or (job["task"] == "daily" and not job.get("offline")):
         adb = Path(job["adb"])
         addr = job["address"]
         if not adb.is_absolute() or not adb.is_file() or not adb.name.lower().endswith("adb.exe"):
@@ -328,6 +328,9 @@ def execute(job, progress):
         return shortlist(job, progress)
     if task == "run":
         return launch(job, progress)
+    if task == "os10":
+        import ark_exercise
+        return ark_exercise.run(job, progress)
     raise ValueError("未知操作。")
 
 
@@ -341,7 +344,7 @@ def worker(folder):
         # 子进程接收本地作业配置，API 地址、模型、密钥与模型回复不进入任务文件。
         with redirect_stdout(io.StringIO()):
             job = json.loads((folder / "input.json").read_text("utf-8"))
-            if job["task"] in ("run", "scan", "diagnose"):
+            if job["task"] in ("run", "scan", "diagnose", "os10"):
                 import ark_daily
                 with ark_daily.lease():
                     result = execute(job, progress)
