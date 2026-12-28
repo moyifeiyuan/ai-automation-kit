@@ -61,9 +61,10 @@ class Assistant:
         ex.pack(fill="x", pady=(0, 8))
         for short, example in (
             ("推险地", "帮我推 17-9 到 17-11 险地，求稳，最多用 90 理智"),
+            ("试一把", "17-13 走险地，只有二十五点理智，最多试一次"),
             ("收菜", "每天早上九点收菜，优先刷活动，最多 20 局"),
             ("刷材料", "把固源岩刷到 100 个，最多 15 局"),
-            ("养成", "帮我规划维什戴尔精二90级，三技能专三"),
+            ("养成", "帮我规划一下 EW 精二九十级，三技能专三"),
         ):
             u.button(ex, short, lambda t=example: self.fill(t)).pack(side="left", padx=(0, 5))
         self.apply_button = u.button(ex, "查看计划", self.apply, True)
@@ -86,10 +87,15 @@ class Assistant:
 
     def write(self, msg, me=False, warning=False):
         self.log.config(state="normal")
+        start = self.log.index("end-1c")
         self.log.insert("end", "博士  " if me else "小白  ", "me" if me else "bot")
         self.log.insert("end", str(msg).strip() + "\n", "warn" if warning else "")
         self.log.config(state="disabled")
-        self.log.see("end")
+        # 长回复优先展示计划开头的关卡、预算与重试次数。
+        if me:
+            self.log.see("end-2c")
+        else:
+            self.log.yview(start)
 
     def action(self, label="", callback=None):
         self.next_action = callback
@@ -369,7 +375,9 @@ class Assistant:
                 value = field.get().strip()
                 if value:
                     costs[name] = value
-            note = f"{first} 至 {last} 险地 · {goal} · 每关重试上限 {plan['retries']}，预算 {plan['budget']} 理智。"
+            stages = first if first == last else f"{first} 至 {last}"
+            retry = f"每关最多重试 {plan['retries']} 次" if plan["retries"] else "失败即停，不重试"
+            note = f"{stages} 险地 · {goal} · 预算 {plan['budget']} 理智 · {retry}。"
             note += "\n" + ("后备首次费用待核对 · " + "、".join(n + v for n, v in costs.items())
                             if costs else "没有可核对的后备费用，先按主作业预检。")
             note += "\n使用适配技能就绪即开。请核对首关未通关，预检后再确认开战。"

@@ -37,7 +37,7 @@ MINT = "#60E0BE"
 PANEL = "#E4ECF7"
 FONT = "Microsoft YaHei UI"
 SETTINGS = jobs.HOME / "device.json"
-VERSION = "1.2.4"
+VERSION = "1.2.5"
 
 
 def sample_rows():

@@ -70,6 +70,59 @@ def replace_stage(s, previous):
     return parse(json.dumps(updated))
 
 
+# 数词只在明确的数量、限额位置转换。保留干员名、关卡号和技能编号。
+HAN_DIGITS = "零〇一二两三四五六七八九十百千万"
+HAN = f"[{HAN_DIGITS}]+"
+ONE_TRY = r"(?:只|仅|就|最多)?(?:试|打|来)1(?:把|局|次)"
+STOP_AFTER_LOSS = (
+    r"(?:翻车|失败|输了|漏怪)(?:就|后)?(?:停下?|收手|不再来|不再尝试)"
+    r"|(?:不|别|不要|不准|不用)(?:再)?(?:重开|重打|重试|再来)"
+)
+NEG_MODE = re.compile(r"(?:不要打|别打|不打|不是|不要|别选|不选|不用打)\s*(普通|常规|突袭|演习|险地)")
+FUTURE = r"明天|明早|明晚|明日(?!方舟)|后天|下周|今晚|下午|晚上|晚间|晚点|稍后|过一会|今天不打"
+CLOCK = r"早上|上午|中午|凌晨|(?<!\d)\d{1,2}[:点]|[零一二三四五六七八九十两]点(?!理智)"
+DAILY_TIME = r"每天(?:早上|上午)?(?:九点|9点|0?9:00)"
+
+
+def numeric(text):
+    def convert(m):
+        raw = m[0].replace("两", "二").replace("〇", "零")
+        digit = "[一二三四五六七八九]"
+        if not re.fullmatch(rf"(?:{digit}百(?:零{digit}|{digit}十{digit}?)?|{digit}?十{digit}?|[零一二三四五六七八九])", raw):
+            raise ai.AdvisorError("请用阿拉伯数字写明预算、局数或目标，未执行操作。")
+        if "百" in raw:
+            return str(CHINESE.index(raw[0]) * 100 + (chapter(raw[2:].lstrip("零")) if raw[2:] else 0))
+        return str(chapter(raw))
+
+    # “精二九十级”中，第一个二指精英阶段。数字形式“精2九十级”同理。
+    text = re.sub(r"(?<=精[零一二012])" + HAN + r"(?=级)", convert, text)
+    unit = r"(?:点?理智|局|次|把|个|章|级)"
+    text = re.sub(rf"(?<![0-9{HAN_DIGITS}]){HAN}(?=\s*{unit})", convert, text)
+    return re.sub(r"(?:理智(?:预算)?|预算|上限)(?:卡在|为|改成|改为|设为|最多|别超)?\s*(" + HAN + r")(?=$|[,。！!])",
+                  lambda m: m[0][:-len(m[1])] + re.sub(HAN, convert, m[1]), text)
+
+
+def no_retry(text):
+    # “重试一次”和“再来一次”都允许额外一局，含义与“只试一次”不同。
+    return bool(re.search(STOP_AFTER_LOSS, text) or re.search(r"(?<![重再])" + ONE_TRY, text))
+
+
+def check_time(s, before, inherited, scheduled):
+    """日常只支持本次执行或每天 09:00，不能代替未来的一次性预约。"""
+    recurring = bool(re.search(r"每天|每日|定时", s))
+    times = re.findall(r"(?<!\d)(?:\d{1,2}:\d{2}|\d{1,2}点|[零一二两三四五六七八九十]+点)(?:半|一刻|三刻|[零一二两三四五六七八九十\d]+分?)?", s)
+    if re.search(FUTURE, s) or re.search(r"只(?:跑|做|执行)?1次.*(?:早上|上午|九点|9点)", s):
+        return False
+    if not scheduled:
+        return not (recurring or re.search(CLOCK, s) or (inherited and before.get("schedule")))
+    if re.search(r"(?:只|仅|就)(?:跑|来|做|执行)?(?:1次|这次|今天|本次)|仅这次|只这次|"
+                 r"(?:别|不|无需|不能).{0,5}(?:每天|每日|定时|托管|重复)|凌晨|中午|晚|不要", s):
+        return False
+    if not times:
+        return bool(inherited and before.get("schedule") and not re.search(CLOCK, s))
+    return recurring and len(times) == 1 and times[0] in ("9点", "09点", "九点", "09:00", "9:00")
+
+
 def verify_scope(text, previous, plan):
     """核对模型提案。关卡精确比对，禁止把既有目标当成扩大范围的权限。"""
     import unicodedata
@@ -90,17 +143,25 @@ def verify_scope(text, previous, plan):
     if kind in ("device", "report"):
         require(bool(re.search("设备|模拟器|连接|检测" if kind == "device" else "战报|报告|结果|记录|情况", s)))
         return plan
-    if re.search(r"(取消|暂停|停止|不用打|先别|不要打|别打|别刷|暂不|不要执行|不要开|禁止)", s):
-        require(False)
+    s = numeric(s)
+    require(not re.search(r"先别|暂时不|取消|暂停|停止|不要执行|禁止", s))
     seen = re.findall(CODE, s)
     chapters = re.findall(r"第?(" + CHAPTER + r")章", s)
-    mode = {v for k, v in MODES.items() if k in s}
+    # 只有明确指定了另一个模式时，才能把“别打普通”等局部否定与取消作战区分开。
+    negated = {MODES[k] for k in NEG_MODE.findall(s)}
+    modes = NEG_MODE.sub("", s)
+    mode = {v for k, v in MODES.items() if k in modes}
+    if negated:
+        require(kind in ("single", "route") and len(mode) == 1 and not mode.intersection(negated))
+    require(not re.search(r"不用打|不要打|别打|别刷|暂不|不要开", modes))
     follow = bool(re.search(r"改|调整|换|还是|上次|只重试|预算|求稳|上限|再来|原来|继续|重试", s))
     inherited = follow and before.get("kind") == kind and not seen and not chapters
     if kind in ("single", "route"):
-        require(not re.search(r"不打|不要打|别开|只看|不执行|不用打|先别|暂时不|别推|不推", s))
+        require(not re.search(FUTURE, s))
+        require(not re.search(r"不打|不要打|别开|只看|不执行|不用打|先别|暂时不|别推|不推", modes))
         require(not re.search("收菜|日常|托管|每天|每日|刷到|定时|仓库|养成|战报|同步", s))
         target = "route" if kind == "route" else plan["mode"]
+        require(target not in negated)
         if mode:
             require(mode == {target})
         else:
@@ -120,29 +181,24 @@ def verify_scope(text, previous, plan):
                 between = s.split(seen[0], 1)[1].split(seen[1], 1)[0]
                 require(bool(re.fullmatch(r"\s*(?:一直)?(?:到|至|~|—|→)\s*", between)))
         if kind == "route":
+            if re.search(r"(?<![重再])" + ONE_TRY, s) and "每关" not in s:
+                require("chapter" not in plan and plan["end"] in ("", plan["start"]))
             for key, default, pattern in (("budget", 90, r"(\d+)\s*(?:点)?理智|(?:预算|理智)[^\d,。]{0,8}(\d+)"),
                                           ("retries", 1, r"(?:重试|再来|重打)[^\d,。]{0,5}(\d+)")):
                 values = [int(a or b) for a, b in re.findall(pattern, s)] if key == "budget" else [
                     int(n) for n in re.findall(pattern, s)]
-                if key == "retries":
-                    if re.search("不重试|不准重试|不要重试", s):
-                        values = [0]
-                    elif re.search("(?:重试|再来|重打)(一|两|二)次", s):
-                        values = [1 if re.search("(?:重试|再来|重打)一次", s) else 2]
+                if key == "retries" and no_retry(s):
+                    values = [0]
                 if values:
                     require(plan[key] == min(values))
                 elif plan[key] > (before.get(key, default) if inherited else default):
                     require(bool(re.search(r"改\D{0,3}" + str(plan[key]) + r"(?!\d)", s)))
     elif kind in ("farm", "daily"):
-        require(not mode and not chapters and len(seen) <= 1)
+        require(not mode and not negated and not chapters and len(seen) <= 1)
+        require(check_time(s, before, inherited, plan["schedule"]))
         require(bool(re.search("刷|收菜|托管|日常|作战|公招|招聘|基建|信用|购物|领奖|仓库|扫荡", s)) or inherited)
         if seen:
             require(seen == [plan["stage"]])
-        if plan["schedule"]:
-            require(not re.search(r"不定时|不托管|仅这次|只这次|今晚|下午|晚上|九点半|9点半|9:00\d|(?:九|9)点\d", s))
-            require((inherited and before.get("schedule")) or (
-                bool(re.search("每天|每日|定时", s)) and bool(re.search(r"(?<!\d)(?:0?9:00|0?9点|九点)", s))
-                and not re.search("晚|下午|不要|取消", s)))
         if kind == "daily":
             allowed = set(DEFAULT) if re.search("收菜|日常", s) else set()
             if inherited:
@@ -163,7 +219,7 @@ def verify_scope(text, previous, plan):
         else:
             require(plan["item"].upper() in s or (inherited and before["item"] == plan["item"]))
             require(bool(re.search(r"(?<!\d)" + str(plan["count"]) + r"(?!\d)", s)) or (inherited and plan["count"] == before["count"]))
-        limits = re.findall(r"(\d+)\s*(?:局|次)", s)
+        limits = re.findall(r"(\d+)\s*(?:局|次|把)", s)
         if limits:
             require(plan["limit"] <= min(map(int, limits)))
         else:
@@ -172,6 +228,23 @@ def verify_scope(text, previous, plan):
     elif kind == "sync":
         require(not seen and not mode and bool(re.search("同步|扫描|识别", s)))
     elif kind == "train":
+        require(re.search(r"不(?:要)?(?:练|算|养|升)|别(?:练|算|养|升)|不是", s) is None)
+        require(plan["name"].upper() in s or (inherited and plan["name"] == before["name"]))
+        if plan.get("current") and not inherited:
+            require(bool(re.search("目前|当前|现在|已经|从|现有", s)))
+        if not plan.get("current"):
+            stages = re.findall(r"精(?:英)?([零一二012])", s)
+            if stages:
+                require({chapter(n) for n in stages} == {plan["elite"]})
+            levels = re.findall(r"(\d+)级(?!技能)", re.sub(r"精(?:英)?[012]", "精", s))
+            if levels:
+                require({int(v) for v in levels} == {plan["level"]})
+        skill = re.findall(r"([一二三123])技能|S([123])", s)
+        mastery = re.findall(r"专(?:精)?([一二三123])", s)
+        if skill:
+            require({chapter(a or b) for a, b in skill} == {plan["skill"]})
+        if mastery and plan.get("owned") is None:
+            require({chapter(n) for n in mastery} == {plan["mastery"]})
         require(not seen and not mode and (bool(re.search("养成|培养|升级|精|技能|专|规划", s)) or inherited))
     return plan
 
@@ -196,21 +269,27 @@ def local_plan(text, previous=None):
     def route_options(parts):
         opts = {}
         for v in parts:
-            m = re.fullmatch(r"(?:理智预算|理智|预算|最多用|最多消耗|上限)(?:改成|改为|改到|改|为|设为)?(\d+)(?:理智)?", v)
+            if re.fullmatch(ONE_TRY + "|" + STOP_AFTER_LOSS, v):
+                v = "不重试"
+            v = re.sub(r"^(?:别超过|不超过|最多花|最多给|最多用|只有|只剩|就剩|只给)(\d+)点?理智$", r"预算\1", v)
+            m = re.fullmatch(r"(?:理智预算|理智|预算|最多用|最多消耗|上限)(?:改成|改为|改到|改|为|设为|卡在)?(\d+)(?:理智)?", v)
             r = re.fullmatch(r"(?:每关)?(?:只|最多)?重试(?:改成|改为)?([零一二两\d]+)次?", v)
             if m:
                 key, value = "budget", int(m[1])
             elif r or v == "不重试":
                 key, value = "retries", quantity(r[1]) if r else 0
-            elif v in ("求稳", "稳妥", "优先求稳", "小队", "省操作"):
+            elif v in ("求稳", "稳妥", "优先求稳", "想走得稳点", "稳一点", "小队", "省操作"):
                 key, value = "goal", v if v in ("小队", "省操作") else "稳妥"
             else:
                 return None
-            if key in opts:
+            if key in opts and opts[key] != value:
                 return None
             opts[key] = value
         return opts
 
+    s = numeric(s)
+    if re.search(r"明早|明晚|明天|明日(?!方舟)|后天|下周|今晚", s) and re.search("收菜|公招|基建|日常|领奖|刷图|托管|刷关", s):
+        return {"kind": "ask", "question": "暂不支持预约未来单次任务。可以现在执行，或设置每天早上九点。请重新写明时间和任务。"}
     main, *parts = s.split(",")
     before = previous or {}
     change = replace_stage(s, before)
@@ -221,37 +300,74 @@ def local_plan(text, previous=None):
             main = "预算" + main
         opts = route_options([main] + parts)
         if opts:
+            if any(re.fullmatch(ONE_TRY, part) for part in [main] + parts) and (
+                    "chapter" in before or before.get("end") not in ("", before.get("start"))):
+                return None
             return checked(dict(before, **opts))
     if before.get("kind") in ("daily", "farm"):
         m = re.fullmatch(r"(?:最多|上限|局数)(?:改为|改成|改)?(\d+)局", s)
         if m:
             return checked(dict(before, limit=int(m[1])))
 
+    # 单关试打必须完整匹配，避免把「试一把」扩展到连续多关。
+    attempt = re.fullmatch(r"(?:只|就)?(?:打|试)1(?:把|次|局)(\d+-\d+险地)", main)
+    if not attempt:
+        attempt = re.fullmatch(r"(\d+-\d+险地)" + ONE_TRY, main)
+    if attempt:
+        main = attempt[1]
+        parts.append("不重试")
+    style = re.fullmatch(r"(.+险地)(想走得稳点|稳一点|求稳)", main)
+    if style:
+        main = style[1]
+        parts.append("求稳")
     stage = r"(\d{1,2}-\d{1,2})"
-    m = re.fullmatch(r"(?:推|打|推关|打通)?(险地)?" + stage + r"(?:(?:到|至|~)" + stage + r")?(险地)?", main)
+    m = re.fullmatch(r"(?:推|打|推关|打通)?(险地)?" + stage + r"(?:(?:到|至|~)" + stage + r")?((?:走)?险地)?", main)
     if m and (m[1] or m[4]):
+        if m[3] and any(re.fullmatch(ONE_TRY, v) for v in parts):
+            return None
         opts = route_options(parts)
         if opts is not None:
             return checked(dict(kind="route", start=m[2], end=m[3] or "", **opts))
     m = re.fullmatch(r"(?:推|打|打通)?第?(" + CHAPTER + r")章险地", main)
     if m:
+        if any(re.fullmatch(ONE_TRY, v) for v in parts):
+            return None
         opts = route_options(parts)
         if opts is not None:
             return checked(dict(kind="route", chapter=chapter(m[1]), **opts))
+    # 仅在明确指定演习和关卡时接受“别打普通”，不得将其转成实战。
+    exercise = re.fullmatch(
+        r"(?:这把|这次)?(?:只|要|只要)?演习,?(?:关卡是|关卡|打)?(" + STAGE +
+        r")(?:,(?:千万)?(?:别打普通|不要打普通|不要普通|别真打|不要实战))?", s.upper())
+    if exercise:
+        return checked(dict(kind="single", stage=exercise[1], mode="Exercise"))
+    m = re.fullmatch(r"(?:找|查)(?:一份|个)?(" + STAGE + r")的?(普通|突袭|演习)作业(?:吧|呗)?", s.upper())
+    if m:
+        return checked(dict(kind="single", stage=m[1], mode={"普通":"Normal","突袭":"Raid","演习":"Exercise"}[m[2]]))
     m = re.fullmatch(r"(?:打)?(普通|突袭|演习)?(" + STAGE + r")(普通|突袭|演习)?", s.upper())
     if m and bool(m[1]) != bool(m[3]):
         return checked(dict(kind="single", stage=m[2], mode={"普通":"Normal", "突袭":"Raid",
                             "演习":"Exercise"}[m[1] or m[3]]))
 
-    m = re.fullmatch(r"(每天(?:早上|上午)?(?:九点|9点|0?9:00))?收菜(?:,优先刷?活动)?(?:,最多(\d+)局)?", s)
+    m = re.fullmatch(r"(" + DAILY_TIME + r")?收菜,(?:别|不要|不)刷(?:图|关)", s)
+    if m:
+        return checked(dict(kind="daily", tasks=[t for t in DEFAULT if t != "Fight"], schedule=bool(m[1])))
+    m = re.fullmatch(r"(?:只)?刷(活动|" + STAGE + r"),(?:打|最多(?:来|打|刷)?)(\d+)(?:把|局|次)(?:就收工|,不用药)?", s.upper())
+    if m:
+        event = m[1] == "活动"
+        return checked(dict(kind="daily", tasks=["Fight"], event=event, stage="" if event else m[1], limit=int(m[2])))
+    m = re.fullmatch(r"(" + DAILY_TIME + r")?收菜(?:,优先刷?活动)?(?:,最多(\d+)局)?", s)
     if m:
         return checked(dict(kind="daily", schedule=bool(m[1]), event="活动" in s, limit=int(m[2] or 40)))
-    m = re.fullmatch(r"(?:把)?([\u4e00-\u9fffA-Za-z0-9·-]{1,20})刷到(\d+)个?(?:,最多(\d+)局)?", s)
-    if m and not re.search("不|别|取消|除非|如果|停止|不要", m[1]):
+    m = re.fullmatch(r"(?:把)?([\u4e00-\u9fffA-Za-z0-9·-]{1,20})(?:刷到|攒到)(\d+)个?(?:就行)?(?:,最多刷?(\d+)(?:把|局|次))?", s)
+    if m and not re.search(FUTURE + "|" + CLOCK + "|每天|每日|定时|不|别|取消|除非|如果|停止", m[1]):
         return checked(dict(kind="farm", item=m[1], count=int(m[2]), limit=int(m[3] or 20)))
-    m = re.fullmatch(r"(?:规划|计算)([\u4e00-\u9fffA-Za-z0-9·]{1,16})精[二2](\d+)级(?:,([一二三123])技能专([一二三123]))?", s)
-    if m:
-        return checked(dict(kind="train", name=m[1], elite=2, level=int(m[2]),
+    m = re.fullmatch(
+        r"(?:规划(?:一下)?|计算(?:一下)?|算(?:一下|下)?|我想把)([\u4e00-\u9fffA-Za-z0-9·]{1,16}?)"
+        r"(?:拉到|升到|升至|练到)?精[二2](\d+)级(?:,([一二三123])技能专([一二三123]))?"
+        r"(?:要啥|,算算材料|(?:所需|需要的|需要哪些|要什么)材料)?", s)
+    if m and not re.search("不要|别练|取消|停止|如果", m[1]):
+        return checked(dict(kind="train", name="维什戴尔" if m[1].upper() == "EW" else m[1], elite=2, level=int(m[2]),
                             skill=quantity(m[3] or "0"), mastery=quantity(m[4] or "0")))
     return None
 

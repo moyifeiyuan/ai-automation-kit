@@ -1,8 +1,10 @@
 # 小白值班记 02–04 · 小白方舟助手
 
-**[下载小白方舟助手 · Windows x64](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.2.4)** · [1.0.0 升级补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.2.4/XiaobaiArk-v1.2.4-patch-windows-x64.zip) · [使用与更新说明](DESKTOP.md)
+**[下载小白方舟助手 · Windows x64](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.2.5)** · [1.0.0 升级补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.2.5/XiaobaiArk-v1.2.5-patch-windows-x64.zip) · [使用与更新说明](DESKTOP.md)
 
 首次使用选完整包。1.0.1 及以后版本点左下角「检查更新」。1.0.0 用户退出助手，将补丁解压到原 EXE 所在目录，保留原来的 `_internal`。
+
+**[1.2.5 口语指令](DESKTOP.md)**　首页新增「试一把」。能区分“最多试一次”和“只重试一次”，核对中文预算、演习与实战、定时和养成目标。明确的常用句式在本机处理。
 
 **[1.2.4 战后剧情处理](DESKTOP.md)**　在「连续推关」中可选自动跳过已核实的本关战后剧情，默认关闭。剧情处理后仍要连续两帧核实本关满星才会继续。
 
