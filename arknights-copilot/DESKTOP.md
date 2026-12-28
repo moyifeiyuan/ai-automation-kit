@@ -1,16 +1,22 @@
-# 小白方舟助手 · 桌面版 1.0
+# 小白方舟助手 · 桌面版 1.0.2
 
-[下载 Windows x64 便携包](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.0.1/XiaobaiArk-v1.0.1-windows-x64.zip) · [发布记录和校验文件](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.0.1)
+[下载 Windows x64 便携包](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.0.2/XiaobaiArk-v1.0.2-windows-x64.zip) · [发布记录和校验文件](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.0.2)
 
 你提供 API Key，助手在电脑上预检作业，模型从合格的候选中推荐一份并提示风险。你可以改选或直接手动挑选。确认开战后，部署、技能、后备判断与结算均由本机处理。战斗期间不会继续向大模型发请求。
 
 ## 已装旧版怎么更新
 
-- **1.0.0 用户**只需下载 [1.0.1 小补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.0.1/XiaobaiArk-v1.0.1-patch-windows-x64.zip)。先关闭助手，备份旧的 `XiaobaiArk.exe`，将补丁**解压到旧 EXE 所在文件夹**，同名文件选替换，保留原来的 `_internal`。不要单独运行补丁里的 EXE。重新打开后，左下角应显示 v1.0.1。
+- **1.0.0 用户**只需下载 [1.0.2 小补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.0.2/XiaobaiArk-v1.0.2-patch-windows-x64.zip)。先关闭助手，备份旧的 `XiaobaiArk.exe`，将补丁**解压到旧 EXE 所在文件夹**，同名文件选替换，保留原来的 `_internal`。不要单独运行补丁里的 EXE。重新打开后，左下角应显示 v1.0.2。
 - **1.0.1 及以后**点左下角 **检查更新**。看到新版本号和大小后再决定是否安装。程序只检查本仓库中方舟助手的稳定版，不在后台轮询。校验通过后替换程序和说明文件，窗口会关闭。请重新双击原位置的 `XiaobaiArk.exe`。
 - 程序内更新会在安装目录创建 `rollback-v旧版本号-…`，需要回退时退出助手，将该目录内的文件复制回上一级并替换。同一份运行库可以保留。设备设置、干员库和战斗记录不在安装目录，更新无需重扫。每次启动仍需自行填写密钥。
 - 程序通过 [GitHub Releases](https://docs.github.com/en/rest/releases/releases) 查询版本，核对[发布附件](https://docs.github.com/en/rest/releases/assets)提供的 SHA-256、字节数、文件清单和本机运行库。缺少补丁或运行库变化时，按提示下载完整包并解压到新目录，保留原目录方便回退。校验失败时不要强制覆盖。
 - 检查时只请求公开发布信息，不需要 GitHub 登录，不向模型发送数据。网络不可用时仍可继续使用已有版本。程序没有代码签名，请从此仓库下载。
+
+## 1.0.2 自动识别设备
+
+- 每次启动后首次进入 **本机设备**，助手会查找常用安装位置及 `MAA_DIR`，读取 MAA 当前配置中的 ADB 路径和本机地址，并向已运行的本机 ADB 服务查询在线设备。识别时不会启动找到的程序、连接模拟器或操作游戏。
+- 只有一个候选地址时自动填入。多个候选地址时，请从下拉框选择。已有设备设置会优先保留。更换模拟器后可点 **自动识别** 刷新，核对后点 **保存设备**。
+- 未识别到 MAA 或找到多个安装目录时，手动选择可信目录再点 **自动识别**。没有地址时，先打开模拟器并在 MAA 中连接一次，或手填 `127.0.0.1:端口`。只有配置、没有在线设备时，显示的地址尚未验证在线。
 
 ## 1.0.1 的其他修复
 
@@ -42,8 +48,8 @@ DeepSeek、Kimi 和 Qwen 预设默认勾选「直连模型服务」。该选项�
 ## 用自己的账号
 
 1. 准备 64 位 Windows 版 [MAA](https://github.com/MaaAssistantArknights/MaaAssistantArknights) 及其资源、ADB 和国服简体中文 16∶9 模拟器。先在 MAA 核实连接，再关闭会同时控制模拟器的其他程序。
-2. 在 **本机设备** 选择含 `MaaCore.dll` 和 `resource` 的可信安装目录，点 **离线自检**。桌面版直接调用本机动态库，无需单独下载 Python 绑定。
-3. 选择 `adb.exe`，填写自己的 `127.0.0.1:端口`。游戏停在首页时点 **扫描干员**，或选择已由命令行版生成的 `operbox.json`，点击 **保存设备**。换号或养成后重新扫描。
+2. 在 **本机设备** 核对识别出的 MAA 目录包含 `MaaCore.dll` 和 `resource` 且来源可信，点 **离线自检**。桌面版直接调用本机动态库，无需单独下载 Python 绑定。
+3. 核对 `adb.exe` 和模拟器地址，多开时选中目标实例。游戏停在首页时点 **扫描干员**，或选择已由命令行版生成的 `operbox.json`，点击 **保存设备**。换号或养成后重新扫描。
 4. 在 **单关作战** 输入关卡、模式，点击 **查作业站**，或用 **导入 JSON** 多选完整作业。查作业站会联网查询关卡和作业编号。每轮最多检查 12 份，去重后最多展示 5 份。导入文件只做本地预检。
 5. 核对作者说明、候选阵容、技能、模组和难度。**查看作业** 可以读本次作业副本。需要模型帮忙时再点 **AI 推荐**。模型只能给出候选序号、理由和注意事项，无法提交新作业、坐标或命令。候选只有一份时可以跳过推荐。
 6. 下表列出开战前需要停留的界面。选定候选再点 **开始一局**，阅读确认框后决定是否执行。软件不会自动重开、升级干员、借助战或主动补理智。

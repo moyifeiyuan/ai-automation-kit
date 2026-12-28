@@ -10,7 +10,7 @@
 | [tia-portal-mcp](tia-portal-mcp/) | 西门子博途 TIA Portal V21 的 MCP 服务器：打开工程、导出导入程序块、建变量表、编译读报错 | [知乎](https://zhuanlan.zhihu.com/p/2117068943911396289) |
 | [claude-pet](claude-pet/) | 跟着 Claude Code 状态做动作的 Windows 任务栏桌宠 | [知乎](https://zhuanlan.zhihu.com/p/2114434530023039775) |
 | [matlab-mcp-guide](matlab-mcp-guide/) | MathWorks 官方 MATLAB / Simulink MCP 的中文部署指南和踩坑记录（不含官方代码） | [知乎](https://zhuanlan.zhihu.com/p/2114433788029702965) |
-| [arknights-copilot](arknights-copilot/) | 小白方舟助手 · 自带 DeepSeek、Kimi、通义千问接入选项，MAA 单关预检与险地补位 | [下载 Windows 版](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.0.1) · [使用说明](arknights-copilot/DESKTOP.md) |
+| [arknights-copilot](arknights-copilot/) | 小白方舟助手 · 自带 DeepSeek、Kimi、通义千问接入选项，MAA 单关预检与险地补位 | [下载 Windows 版](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.0.2) · [使用说明](arknights-copilot/DESKTOP.md) |
 
 ## 下载
 

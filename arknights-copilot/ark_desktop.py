@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ark_advisor as ai
 import ark_jobs as jobs
+import ark_discover as discover
 import ark_updates as updates
 
 BG = "#F0F4F8"
@@ -29,8 +30,7 @@ MINT = "#60E0BE"
 PANEL = "#E4ECF7"
 FONT = "Microsoft YaHei UI"
 SETTINGS = jobs.HOME / "device.json"
-VERSION = "1.0.1"
-DEFAULT_ADDR = "127.0.0.1:5555"
+VERSION = "1.0.2"
 
 
 def sample_rows():
@@ -185,10 +185,11 @@ class App:
             for key, default in [
                 ("maa", ""),
                 ("adb", ""),
-                ("address", DEFAULT_ADDR),
+                ("address", ""),
                 ("box", str(jobs.BOX) if jobs.BOX.exists() else ""),
             ]
         }
+        self.first_device = True
         self.provider = tk.StringVar(value="DeepSeek")
         self.base = tk.StringVar()
         self.model = tk.StringVar()
@@ -257,7 +258,7 @@ class App:
             (
                 "本机设备",
                 "连接本机 MAA",
-                "选择可信的 MAA 安装目录。离线预检无需模拟器，扫描与实战需要 ADB。",
+                "首次打开自动识别。请核对安装目录和模拟器，确认可信后再自检或扫描。",
                 self.device_page,
             ),
             (
@@ -287,6 +288,9 @@ class App:
             active = key == name
             self.menu[key].config(bg="#234A6F" if active else NAV, fg=MINT if active else "#CDDEEF")
         self.pages[name].pack(fill="both", expand=True)
+        if name == "本机设备" and self.first_device and not self.busy:
+            self.first_device = False
+            self.detect_device(initial=True)
 
     def home_page(self, page):
         row = card(page)
@@ -339,7 +343,7 @@ class App:
         self.detail.configure(yscrollcommand=scroller.set)
         self.detail.pack(fill="both", expand=True, pady=(10, 0))
         self.write(
-            "快速上手\n点「试用示例」比较两份虚拟作业，无需连接游戏。\n使用自己的账号时，先到「本机设备」选择 MAA 和干员库。"
+            "快速上手\n点「试用示例」比较两份虚拟作业，无需连接游戏。\n使用自己的账号时，先到「本机设备」识别模拟器，扫描或导入干员库。"
         )
         self.bottom = frame(page, BG)
         self.bottom.pack(fill="x")
@@ -437,12 +441,15 @@ class App:
             ("address", "模拟器地址"),
             ("box", "干员库 JSON"),
         ]:
-            self.field(
-                pane,
-                title,
-                self.device[k],
-                ("选择", lambda n=k: self.browse(n)) if k != "address" else None,
-            )
+            if k == "address":
+                row = frame(pane)
+                row.pack(fill="x", pady=6)
+                label(row, title, 10, SUB, width=12).pack(side="left")
+                button(row, "自动识别", self.detect_device, True).pack(side="right", padx=(10, 0))
+                self.address_combo = combo(row, self.device[k], (), edit=True)
+                self.address_combo.pack(fill="x", expand=True)
+            else:
+                self.field(pane, title, self.device[k], ("选择", lambda n=k: self.browse(n)))
         bar = frame(pane)
         bar.pack(fill="x", pady=(12, 0))
         button(bar, "保存设备", self.save_device, True).pack(side="left")
@@ -453,7 +460,7 @@ class App:
         label(pane, "第一次使用", 11, INK, True).pack(anchor="w")
         label(
             pane,
-            "1    选含 MaaCore.dll 和 resource 的目录，点击离线自检。无需另装 Python。\n2    从模拟器或平台工具目录选择 adb.exe，填写本机回环地址和端口。\n3    简中官服游戏停在首页，关闭其他自动化任务，扫描干员或导入自己的 operbox.json。\n4    回到单关作战。可以用作业站查询，也可以一次导入多份完整作业。",
+            "1    自动读取 MAA 的连接配置和本机在线设备。多开时从地址列表选择，核对后保存。\n2    没识别到？选含 MaaCore.dll 和 resource 的目录再点自动识别，也可以手动填。\n3    简中官服游戏停在首页，关闭其他自动化任务，扫描干员或导入自己的 operbox.json。\n4    回到单关作战。可以用作业站查询，也可以一次导入多份完整作业。",
             10,
             SUB,
             justify="left",
@@ -501,6 +508,30 @@ class App:
         for var in self.costs.values():
             var.set("")
         self.observe.set(False)
+
+    def detect_device(self, initial=False):
+        if self.busy_check():
+            return
+        current = self.device_config()
+        result, addresses, message = discover.detect(current)
+        self.address_combo.config(values=addresses)
+        if initial and current["address"]:
+            if current["address"] not in addresses:
+                self.address_combo.config(values=[current["address"], *addresses])
+            if current["maa"] and current["adb"]:
+                if addresses and current["address"] not in addresses:
+                    self.status.set("已保留原地址。检测到其他地址，可点自动识别或从下拉框切换。")
+                else:
+                    self.status.set("已读取上次保存的设备。如需切换，可点自动识别或从下拉框选择。")
+                return
+        if len(addresses) > 1 and not initial:
+            result["address"] = ""
+        for k, value in result.items():
+            if current[k] != value and not (initial and current[k]):
+                self.device[k].set(value)
+        self.status.set(message)
+        if len(addresses) > 1:
+            self.address_combo.focus_set()
 
     def browse(self, k):
         path = (
@@ -962,7 +993,9 @@ def main():
         messagebox.showinfo("小白方舟助手", "已有一个窗口正在运行。")
         return
     root = tk.Tk()
-    App(root)
+    app = App(root)
+    if sys.argv[1:] == ["--devices"]:
+        app.show("本机设备")
     root.mainloop()
 
 

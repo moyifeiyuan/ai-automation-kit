@@ -102,10 +102,10 @@ def package(out):
     (app / "先读我.txt").write_text(
         "首次安装请完整解压，保留 _internal 文件夹，双击 XiaobaiArk.exe。\n"
         "从 1.0.0 升级请先退出旧版，将补丁解压并覆盖到原 XiaobaiArk.exe 所在目录。\n"
-        "后续可用左下角的检查更新。\n"
+        "1.0.1 及以后可点左下角的检查更新，安装后重新打开助手。\n"
         "点模型服务，选择 DeepSeek、Kimi 或通义千问，填自己的 API Key 后测试连接。\n"
         "返回单关作战，点试用示例，再点 AI 推荐。API 调用可能计费。\n"
-        "操作游戏需要本机 MAA 和 ADB，详细步骤请用记事本打开 DESKTOP.md。\n",
+        "本机设备页可自动识别 MAA、ADB 和地址。多开时选择目标地址，核对后保存。详见 DESKTOP.md。\n",
         encoding="utf-8-sig",
     )
     version = re.search(
