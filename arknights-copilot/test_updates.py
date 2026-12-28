@@ -194,6 +194,7 @@ class Roster(unittest.TestCase):
         app.sequence = 10
         app.root = Mock()
         app.status = Mock()
+        app.refresh_meter = Mock()
         app.indicator = Mock()
         app.stop_btn = Mock()
         app.events = queue.Queue()

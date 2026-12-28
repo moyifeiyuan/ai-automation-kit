@@ -1,6 +1,16 @@
-# 小白方舟助手 · 桌面版 1.2.1
+# 小白方舟助手 · 桌面版 1.2.2
 
-[下载 Windows x64 便携包](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.2.1/XiaobaiArk-v1.2.1-windows-x64.zip) · [发布记录和校验文件](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.2.1)
+[下载 Windows x64 便携包](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.2.2/XiaobaiArk-v1.2.2-windows-x64.zip) · [发布记录和校验文件](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.2.2)
+
+## 1.2.2 用量与预算
+
+直接发送首页示例、“今日战报”、“检查设备”、“演习 1-7”或“推 17-9 到 17-11 险地”，接着说“预算改成 60”。这些明确句式可在本机解析，不需要 API Key。复杂请求需先连接模型。连接测试、联网解析、AI 推荐和手动 AI 失败复盘会调用模型。定时日常、实战与原有本地复盘不调用模型。
+
+- 右下角 **用量与预算** 显示本机当日和最近一次模型调用。缓存计入输入，思考计入输出，不重复相加。按本机日期重置，所有窗口和模型共享。默认上限为每日 20,000 Token，金额上限默认关闭。两项可分别调整，0 表示不限。
+- 请求前按提示词 UTF-8 字节数加 64、输出上限和适用的最高时段单价预留。剩余预算不足以预留整笔时会提前暂停。收到接口用量后再结算。超时、退出或缺少可信用量时保留预留值。即使停止等待、解析失败，已发送的请求仍可能计费。此限制仅约束本机助手，不控制其他应用、接口超额收费或服务商实际扣款。
+- [DeepSeek 官方](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/) 的 Flash 与 V4 Pro 按北京时间工作日高峰和空闲单价估算，未扣法定节假日。[百炼北京](https://help.aliyun.com/zh/model-studio/model-pricing) 的 qwen-flash、qwen-plus 按短文本非思考价估算，忽略缓存优惠。内置单价随版本发布，不联网更新。其他模型如 Kimi 或自定义网关可按元/百万 Token 填三项价格，无缓存优惠就填与输入相同。开启金额上限后，当前模型或当日已有用量未定价会暂停调用。单价变化只影响新请求。
+- DeepSeek 和通义千问默认选择 Flash，常规请求关闭这两款的思考模式。手选模型仍可使用。「连续推关 → AI 失败复盘」只取最近队列已核实的失败记录，发送阶段及人数、次数统计。DeepSeek 官方预设会提示使用 Pro，其他接口沿用所选模型。核对弹窗中的模型后再决定是否请求。结果只作提示，不自动操作。
+- 本机 usage.json 保存预算、接口和模型组合的摘要及单价、当日汇总和最近一次用量，不保存对话、密钥或接口原文。模型计费以平台账单为准。
 
 ## 用一句话配置任务
 
@@ -19,7 +29,7 @@
 
 ## 已装旧版怎么更新
 
-- **1.0.0 用户**只需下载 [1.2.1 小补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.2.1/XiaobaiArk-v1.2.1-patch-windows-x64.zip)。先关闭助手，备份旧的 `XiaobaiArk.exe`，将补丁**解压到旧 EXE 所在文件夹**，同名文件选替换，保留原来的 `_internal`。不要单独运行补丁里的 EXE。重新打开后，左下角应显示 v1.2.1。
+- **1.0.0 用户**只需下载 [1.2.2 小补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.2.2/XiaobaiArk-v1.2.2-patch-windows-x64.zip)。先关闭助手，备份旧的 `XiaobaiArk.exe`，将补丁**解压到旧 EXE 所在文件夹**，同名文件选替换，保留原来的 `_internal`。不要单独运行补丁里的 EXE。重新打开后，左下角应显示 v1.2.2。
 - **1.0.1 及以后**点左下角 **检查更新**。看到新版本号和大小后再决定是否安装。程序只检查本仓库中方舟助手的稳定版，不在后台轮询。校验通过后替换程序和说明文件，窗口会关闭。请重新双击原位置的 `XiaobaiArk.exe`。
 - 程序内更新会在安装目录创建 `rollback-v旧版本号-…`，需要回退时退出助手，将该目录内的文件复制回上一级并替换。同一份运行库可以保留。设备设置、干员库和战斗记录不在安装目录，更新无需重扫。每次启动仍需自行填写密钥。
 - 程序通过 [GitHub Releases](https://docs.github.com/en/rest/releases/releases) 查询版本，核对[发布附件](https://docs.github.com/en/rest/releases/assets)提供的 SHA-256、字节数、文件清单和本机运行库。缺少补丁或运行库变化时，按提示下载完整包并解压到新目录，保留原目录方便回退。校验失败时不要强制覆盖。
@@ -141,7 +151,7 @@ DeepSeek、Kimi 和 Qwen 预设默认勾选「直连模型服务」。该选项�
 
 ## 数据和验证范围
 
-- 对话会将本次输入和上一条结构化目标或待澄清内容发给所选模型。请勿在对话中粘贴密钥、账号或其他隐私。单独点「AI 推荐」时发送关卡、模式、偏好、候选编号与统计。程序不会自动附带完整作业、干员库、设备路径、截图或日志。模型拿不到地图和实际站位，推荐不能保证三星。
+- 本机匹配成功不发请求。联网对话会发送本次输入和上一条结构化目标或待澄清内容，上条目标可能来自本机解析。请勿在对话中粘贴密钥、账号或其他隐私。单独点「AI 推荐」时发送关卡、模式、偏好、候选编号与统计。程序不会自动附带完整作业、干员库、设备路径、截图或日志。模型拿不到地图和实际站位，推荐不能保证三星。
 - API Key 只供当前窗口调用，不写配置、命令行或任务文件。桌面版的设备设置、干员库和运行记录保存在 `%LOCALAPPDATA%\XiaobaiArk`。请勿公开该目录。
 - 1.0.0 用 DeepSeek 官方接口完成了模型列表读取和虚拟作业推荐，Kimi、Qwen 使用本地模拟响应验证。另用本机 MaaCore 预检了作业，1.0.1 复测了模拟接口、离线预检和升级回退，未用桌面版执行实战。API 返回格式不合规时可手动选择。
 - 本工具与游戏、MAA 和模型服务商均无隶属关系。便携包不附带游戏、MAA、ADB 或社区作业。文字识别使用 [RapidOCR](https://github.com/RapidAI/RapidOCR) 和 PP-OCR 模型，采用 Apache-2.0，依赖许可见 `licenses`。

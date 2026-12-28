@@ -1,4 +1,4 @@
-"""只把预检后的数字摘要发给用户指定的服务。模型不能提供作业或操作指令。"""
+"""模型接口、用量收集与候选作业比较。"""
 
 import json
 import re
@@ -22,7 +22,7 @@ PRESETS = {
 MODELS = {
     "DeepSeek": ("deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro"),
     "Kimi": ("kimi-k3.1-pro", "kimi-k2.6", "kimi-k2.5"),
-    "Qwen · 通义千问": ("qwen-plus", "qwen-flash", "qwen-max"),
+    "Qwen · 通义千问": ("qwen-flash", "qwen-plus", "qwen-max"),
 }
 GOALS = ("优先稳妥", "减少操作", "优先小队")
 FIELDS = (
@@ -44,6 +44,10 @@ class AdvisorError(ValueError):
     pass
 
 
+class Rejected(AdvisorError):
+    """请求被服务端明确拒绝，释放预留。"""
+
+
 @dataclass(frozen=True)
 class Config:
     protocol: str
@@ -51,6 +55,7 @@ class Config:
     model: str
     key: str = field(repr=False)
     direct: bool = False
+    meter: object = field(default=None, repr=False)
 
     def endpoint(self):
         if not re.fullmatch(r"[\w.:/+@-]{1,160}", self.model, re.ASCII):
@@ -92,6 +97,11 @@ class NoRedirect(request.HTTPRedirectHandler):
         return None
 
 
+def beijing(host):
+    return host == "dashscope.aliyuncs.com" or bool(re.fullmatch(
+        r"[a-zA-Z0-9-]+\.cn-beijing\.maas\.aliyuncs\.com", host or ""))
+
+
 def payload(cfg, prompt):
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     if cfg.protocol == "gemini":
@@ -113,6 +123,16 @@ def payload(cfg, prompt):
         and cfg.model == "kimi-k3.1-pro"
     ):
         data["reasoning_effort"] = "low"
+    host = parse.urlsplit(cfg.base).hostname
+    if cfg.protocol == "chat":
+        if host == "api.deepseek.com" and cfg.model in MODELS["DeepSeek"]:
+            data["thinking"] = {"type": "disabled"}
+        if beijing(host) and cfg.model in ("qwen-flash", "qwen-plus"):
+            data["enable_thinking"] = False
+        cap = 1024 if host in ("api.openai.com", "api.moonshot.cn") else 512
+        data["max_completion_tokens" if host == "api.openai.com" else "max_tokens"] = cap
+    elif cfg.protocol == "gemini":
+        data["generationConfig"] = {"maxOutputTokens": 1024}
     return headers, json.dumps(data, ensure_ascii=False).encode("utf-8")
 
 
@@ -152,7 +172,8 @@ def exchange(post, direct=False):
             404: "核对接口路径和模型 ID",
             429: "额度不足或请求过快",
         }.get(exc.code, "未跟随跳转" if 300 <= exc.code < 400 else "请检查服务状态")
-        raise AdvisorError(f"HTTP {exc.code} · {reason}") from None
+        failure = Rejected if exc.code in (400, 401, 403, 404, 429) else AdvisorError
+        raise failure(f"HTTP {exc.code} · {reason}") from None
     except AdvisorError:
         raise
     except (OSError, HTTPException, ValueError, UnicodeError, RecursionError):
@@ -162,7 +183,15 @@ def exchange(post, direct=False):
 def ask(cfg, prompt):
     dest = cfg.endpoint()
     headers, body = payload(cfg, prompt)
-    data = exchange(request.Request(dest, data=body, headers=headers, method="POST"), cfg.direct)
+    def send():
+        return exchange(request.Request(dest, data=body, headers=headers, method="POST"), cfg.direct)
+    if cfg.meter:
+        params = json.loads(body)
+        limit = (params.get("max_tokens") or params.get("max_completion_tokens")
+                 or params["generationConfig"]["maxOutputTokens"])
+        data = cfg.meter.invoke(cfg, prompt, limit, send)
+    else:
+        data = send()
     text = answer(cfg.protocol, data)
     if cfg.key and len(cfg.key) >= 6 and cfg.key in text:
         raise AdvisorError("响应中包含密钥，已拒绝显示。请检查服务地址并更换密钥。")

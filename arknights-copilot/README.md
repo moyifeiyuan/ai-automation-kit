@@ -1,10 +1,12 @@
 # 小白值班记 02–04 · 小白方舟助手
 
-**[下载小白方舟助手 · Windows x64](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.2.1)** · [1.0.0 升级补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.2.1/XiaobaiArk-v1.2.1-patch-windows-x64.zip) · [使用与更新说明](DESKTOP.md)
+**[下载小白方舟助手 · Windows x64](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.2.2)** · [1.0.0 升级补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.2.2/XiaobaiArk-v1.2.2-patch-windows-x64.zip) · [使用与更新说明](DESKTOP.md)
 
 首次使用选完整包。1.0.1 及以后版本点左下角「检查更新」。1.0.0 用户退出助手，将补丁解压到原 EXE 所在目录，保留原来的 `_internal`。
 
-**[1.2.1 小白助手](DESKTOP.md)**　首页选服务商，填 API Key，点「开始配置」。小白会测试模型连接、检查本机环境，再按你的话填写计划。试试“推 17-9 到 17-11 险地，最多用 90 理智”，再说“改成 60”。确认前不会开战。原有六个页面收在「高级设置」。
+**[1.2.2 用量与预算](DESKTOP.md)**　先点首页示例再发送，无需连接模型。常用指令本机处理，复杂请求才调用已连接的模型。右下角可看输入、输出、缓存、思考与估算金额，设置每日 Token 和费用上限。
+
+**[1.2.1 小白助手](DESKTOP.md)**　首页选服务商，填 API Key，点「开始配置」。小白会测试模型连接、检查本机环境，再按你的话填写计划。试试“推 17-9 到 17-11 险地，最多用 90 理智”，再说“预算改成 60”。确认前不会开战。原有六个页面收在「高级设置」。
 
 **[1.2.0 智能日常](DESKTOP.md)**　可选 08:57 准备 MuMu、09:00 托管，记录断点并生成本地战报。可按目标库存规划材料，按指定关卡刷取。公招、购物和作战结果不明时不重复消费。运行前请核对任务偏好和资源上限。无需模型密钥。
 

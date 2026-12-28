@@ -22,6 +22,8 @@ import ark_daily as daily
 import ark_daily_ui
 import ark_pilot as pilot
 import ark_pilot_ui
+import ark_meter
+import ark_meter_ui
 import ark_discover as discover
 import ark_updates as updates
 
@@ -35,7 +37,7 @@ MINT = "#60E0BE"
 PANEL = "#E4ECF7"
 FONT = "Microsoft YaHei UI"
 SETTINGS = jobs.HOME / "device.json"
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 
 
 def sample_rows():
@@ -211,7 +213,7 @@ class App:
         self.retries = tk.StringVar(value="1")
         self.budget = tk.StringVar(value="90")
         self.route_data = None
-        self.status = tk.StringVar(value="准备就绪   ·   可以先连模型，也可以直接使用本机功能")
+        self.status = tk.StringVar(value="准备就绪   ·   点击右侧查看用量，设置每日上限")
         self.rows = []
         self.snapshot = None
         self.demo = False
@@ -223,6 +225,9 @@ class App:
         self.stop = threading.Event()
         self.pages = {}
         self.menu = {}
+        self.meter = ark_meter.Meter(SETTINGS.parent)
+        self.usage = tk.StringVar()
+        self.refresh_meter()
         rail = frame(root, NAV, width=182)
         rail.pack(side="left", fill="y")
         rail.pack_propagate(False)
@@ -255,6 +260,9 @@ class App:
         self.stop_btn.config(state="disabled", bg="#213E5C", fg=WHITE, disabledforeground="#7993AD")
         foot = frame(root, WHITE, padx=21, pady=10)
         foot.pack(side="bottom", fill="x")
+        usage_button = button(foot, "用量与预算", lambda: ark_meter_ui.panel(self, sys.modules[__name__]))
+        usage_button.config(pady=1, padx=9)
+        usage_button.pack(side="right")
         self.indicator = label(foot, "●", 10, "#108168")
         self.indicator.pack(side="left")
         label(foot, "", 9, SUB, textvariable=self.status).pack(side="left", fill="x", expand=True, padx=8)
@@ -297,7 +305,7 @@ class App:
                 "本机计划  /  任务完成后记录断点，失败时先核对消耗。定时由 Windows 任务计划执行。",
                 self.build_daily,
             ),
-            ("小白助手", "小白助手", "连接模型，告诉小白你的目标。计划先在本机核对，确认后才执行。", self.build_pilot),
+            ("小白助手", "小白助手", "常用指令直接发送，复杂需求可连接模型。计划核对后再执行。", self.build_pilot),
         ]:
             page = frame(area, BG, padx=24, pady=17)
             self.pages[name] = page
@@ -314,7 +322,19 @@ class App:
             v.trace_add("write", self.route_invalidate)
         self.show("小白助手")
         root.after(120, self.poll)
+        root.after(2000, self.meter_tick)
         root.protocol("WM_DELETE_WINDOW", self.close)
+
+    def refresh_meter(self):
+        try:
+            self.usage.set(ark_meter_ui.summary(self.meter, self.meter.read()))
+        except (ValueError, TypeError, KeyError):
+            self.usage.set("用量记录异常，请检查用量与预算。")
+
+    def meter_tick(self):
+        if not self.closing:
+            self.refresh_meter()
+            self.root.after(2000, self.meter_tick)
 
     def build_daily(self, page):
         self.daily = ark_daily_ui.Panel(self, page, sys.modules[__name__])
@@ -586,6 +606,7 @@ class App:
         self.route_start = button(bar, "启动队列", self.run_route, True)
         self.route_start.pack(side="right")
         self.route_start.config(state="disabled")
+        button(bar, "AI 失败复盘", lambda: ark_meter_ui.review(self, jobs.HOME)).pack(side="right", padx=8)
         self.route_text = tk.Text(pane, wrap="char", height=4, bg=BG, fg=INK, relief="flat",
                                   font=(FONT, 10), padx=12, pady=10, spacing2=3)
         scroll = ttk.Scrollbar(pane, command=self.route_text.yview)
@@ -765,7 +786,7 @@ class App:
             self.base.get().strip(),
             self.model.get().strip(),
             self.key.get().strip(),
-            self.direct.get(),
+            self.direct.get(), self.meter,
         )
 
     def busy_check(self):
@@ -867,6 +888,7 @@ class App:
         threading.Thread(target=task, daemon=True).start()
 
     def finish_busy(self):
+        self.refresh_meter()
         self.busy = False
         self.operation = ""
         self.indicator.config(fg="#108168")

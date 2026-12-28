@@ -40,6 +40,7 @@ class Assistant:
         self.password.bind("<Return>", lambda _: self.setup())
         self.privacy = u.label(pane, "", 9, u.SUB, justify="left")
         self.privacy.pack(anchor="w")
+        u.label(pane, "", 9, "#127062", True, textvariable=a.usage).pack(anchor="w", pady=(3, 0))
         chat = u.card(page, True)
         tools = u.frame(chat)
         tools.pack(fill="x")
@@ -110,8 +111,8 @@ class Assistant:
         self.log.config(state="normal")
         self.log.delete("1.0", "end")
         self.log.config(state="disabled")
-        self.write("博士，今天想让我做什么？选好服务商、填密钥后点「开始配置」。\n"
-                   "你也可以直接查战报、检查设备，或在左侧展开高级设置，无需密钥。"
+        self.write("博士，下面的示例可以直接发送，本机解析不花 Token。\n"
+                   "复杂指令请先选择服务商、填密钥，点「开始配置」。"
                    if self.connected is None else "已清空对话。告诉我新的目标吧。")
 
     def changed(self, *_):
@@ -126,7 +127,7 @@ class Assistant:
         except ValueError:
             host = "无效地址"
         self.badge.config(text="待连接", fg=u.SUB)
-        self.privacy.config(text=f"{host[:45]}   ·   密钥仅本次有效。配置会测试连接，发送对话可能计费。")
+        self.privacy.config(text=f"{host[:45]}   ·   密钥仅本次有效。本地优先，联网会发送指令和上个目标。")
 
     def provider(self, name):
         if not self.app.busy_check() and name != self.app.provider.get():
@@ -253,9 +254,6 @@ class Assistant:
         cfg = a.config()
         if not text:
             return
-        if self.connected != cfg:
-            self.write("先点「开始配置」连接模型。输入框里的目标会保留。")
-            return
         if pilot.SECRET.search(text) or (len(cfg.key) >= 6 and cfg.key in text):
             self.input.set("")
             self.write("这条消息疑似含有密钥，我没有发送。", warning=True)
@@ -265,10 +263,18 @@ class Assistant:
             return
         previous = self.previous
         self.action()
+        try:
+            local = pilot.local_plan(text, previous)
+        except ValueError as exc:
+            self.write(exc, warning=True)
+            return
+        if not local and self.connected != cfg:
+            self.write("这句话需要模型，请点「开始配置」。目标会保留。")
+            return
         self.write(text, me=True)
         self.input.set("")
         def done(plan):
-            if cfg != a.config() or self.connected != cfg:
+            if not local and (cfg != a.config() or self.connected != cfg):
                 self.write("模型设置已变化，旧计划已丢弃。")
                 return
             if plan["kind"] == "ask":
@@ -276,6 +282,14 @@ class Assistant:
             elif plan["kind"] not in ("report", "device", "sync"):
                 self.previous = plan
             self.present(plan)
+        if local:
+            a.meter.local = True
+            a.refresh_meter()
+            self.write("本机解析 · 0 Token")
+            if local["kind"] not in ("device", "report", "sync") and not a.device_config()["maa"]:
+                self.detect()
+            done(local)
+            return
         a.submit("小白正在整理计划…", lambda: pilot.request_plan(cfg, text, previous), done)
 
     def apply(self):

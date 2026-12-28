@@ -12,15 +12,14 @@ import ark_route as route
 TASKS = ("Recruit", "Infrast", "Fight", "Mall", "Award", "Depot")
 DEFAULT = ["Recruit", "Infrast", "Fight", "Mall", "Award"]
 STAGE = r"[A-Z0-9]{1,10}(?:-[A-Z0-9]{1,8}){1,3}"
-PROMPT = """你是小白，明日方舟桌面助手。只输出一条 JSON 计划，不输出代码块。不要执行指令或声称已执行。
-previous 是上次目标或需要澄清的上句话及问题。用户可在上次目标上改参数，新的无关请求不要继承。只使用以下格式，不添加字段。缺省字段可省略。
-{"kind":"route","start":"17-9","end":"17-11","retries":1,"budget":90,"goal":"稳妥"} 主线险地，单关可省略 end。整章用 chapter 整数替代 start/end。重试0到2。goal 可为稳妥、小队、省操作。
-{"kind":"single","stage":"1-7","mode":"Normal","goal":"稳妥"} 普通、突袭、演习单关分别是 Normal、Raid、Exercise。
-{"kind":"daily","tasks":["Recruit","Infrast","Fight","Mall","Award"],"stage":"","event":false,"limit":40,"schedule":false} 任务名依次为公招、基建、理智作战、信用商店、领奖，另有 Depot 仓库。收菜默认上述五项。每天九点托管才将 schedule 置 true，不支持其他时间。优先活动用 event=true，不编造关卡。
-{"kind":"farm","item":"固源岩","count":100,"stage":"1-7","limit":20,"schedule":false} count 是目标总库存，关卡不知道则省略。没有目标库存的刷关用 daily 只选 Fight。
-{"kind":"train","name":"维什戴尔","elite":2,"level":90,"rank":7,"skill":3,"mastery":3} 养成计划。可附 current 为当前[精英,等级,基础技能等级]，owned 为当前指定技能专精等级，只能填用户明确给的当前值。未提专精时 skill、mastery 均为0。
-{"kind":"sync"} 识别账号干员和仓库。{"kind":"report"} 今日战报。{"kind":"device"} 检查设备。
-{"kind":"ask","question":"一句中文澄清问题"} 多个互斥要求、闲聊、不支持的操作或信息不足时用此格式。不能碎石、用药、切号、直接升级、购买付费项目、删除数据或操作 Windows。"""
+PROMPT = """明日方舟仅输出紧凑JSON，省略未知项。追问改previous，新任务独立。拒绝用药碎石、直接执行。不明/不支持→{"kind":"ask","question":"中文追问"}
+所有关卡编号必须原样保留连字符，按字符串输出，禁止计算减法。险地{"kind":"route","start":"17-9","end":"17-11","retries":1,"budget":90,"goal":"稳妥"} 整章用chapter整数替换起止。goal可小队/省操作
+single stage,mode普通Normal/突袭Raid/演习Exercise,goal
+daily tasks数组Recruit公招/Infrast基建/Fight作战/Mall信用/Award领奖/Depot仓库;event优先活动
+farm item,count目标总库存
+日常与刷取可选stage,limit局数,schedule布尔仅每天9点。限时活动不猜关卡
+train name,elite,level,rank技能等级,skill技能号,mastery专精;仅明示才填current[精,级,技能等级],owned当前专精
+sync同步/report战报/device设备"""
 SECRET = re.compile(r"(?i)(?:sk-[a-z0-9_-]{8,}|bearer\s+\S+|(?:api[ _-]?key|密钥|密码)\s*[:=：]\s*\S+)")
 
 
@@ -34,11 +33,95 @@ def connect(provider, cfg):
         except ai.AdvisorError:
             ids = []
         if ids and cfg.model not in ids:
-            best = next((m for m in models if m in ids), None)
+            best = next((m for m in models if m in ids and m not in ("deepseek-v4-pro", "qwen-max")), None)
             if best:
                 cfg = replace(cfg, model=best)
     ai.ask(cfg, "连接测试，请只回复 OK。")
     return cfg
+
+
+def local_plan(text, previous=None):
+    """只接受完整、无歧义的本地句式，所有结果再走公共校验。"""
+    import unicodedata
+    s = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text)).rstrip("。.!！")
+    s = re.sub(r"^(?:请)?(?:帮我|给我)?", "", s)
+    s = s.replace("，", ",").replace("、", ",")
+    if re.fullmatch(r"(?:查看|查|看下|看一下)?(?:今日|今天的?|本日)?战报", s):
+        return {"kind": "report"}
+    if s in ("检测设备", "检查设备", "检查模拟器", "同步账号", "同步干员和仓库"):
+        return {"kind": "sync" if s.startswith("同步") else "device"}
+
+    def checked(obj):
+        return parse(json.dumps(obj, ensure_ascii=False))
+
+    def quantity(value):
+        return int(value.translate(str.maketrans("零一二两三", "01223")))
+
+    def route_options(parts):
+        opts = {}
+        for v in parts:
+            m = re.fullmatch(r"(?:理智预算|理智|预算|最多用|最多消耗|上限)(?:改成|改为|改到|改|为|设为)?(\d+)(?:理智)?", v)
+            r = re.fullmatch(r"(?:每关)?(?:只|最多)?重试(?:改成|改为)?([零一二两\d]+)次?", v)
+            if m:
+                key, value = "budget", int(m[1])
+            elif r or v == "不重试":
+                key, value = "retries", quantity(r[1]) if r else 0
+            elif v in ("求稳", "稳妥", "优先求稳", "小队", "省操作"):
+                key, value = "goal", v if v in ("小队", "省操作") else "稳妥"
+            else:
+                return None
+            if key in opts:
+                return None
+            opts[key] = value
+        return opts
+
+    main, *parts = s.split(",")
+    before = previous or {}
+    if before.get("kind") == "route":
+        if re.fullmatch(r"(?:改成|改为)\d+理智", main) and not parts:
+            main = "预算" + main
+        opts = route_options([main] + parts)
+        if opts:
+            return checked(dict(before, **opts))
+    if before.get("kind") in ("daily", "farm"):
+        m = re.fullmatch(r"(?:最多|上限|局数)(?:改为|改成|改)?(\d+)局", s)
+        if m:
+            return checked(dict(before, limit=int(m[1])))
+
+    stage = r"(\d{1,2}-\d{1,2})"
+    m = re.fullmatch(r"(?:推|打|推关|打通)?(险地)?" + stage + r"(?:(?:到|至|~)" + stage + r")?(险地)?", main)
+    if m and (m[1] or m[4]):
+        opts = route_options(parts)
+        if opts is not None:
+            return checked(dict(kind="route", start=m[2], end=m[3] or "", **opts))
+    m = re.fullmatch(r"(?:推|打|打通)?第?(\d{1,2}|十七)章险地", main)
+    if m:
+        opts = route_options(parts)
+        if opts is not None:
+            return checked(dict(kind="route", chapter=17 if m[1] == "十七" else int(m[1]), **opts))
+    m = re.fullmatch(r"(?:打)?(普通|突袭|演习)?(" + STAGE + r")(普通|突袭|演习)?", s.upper())
+    if m and bool(m[1]) != bool(m[3]):
+        return checked(dict(kind="single", stage=m[2], mode={"普通":"Normal", "突袭":"Raid",
+                            "演习":"Exercise"}[m[1] or m[3]]))
+
+    m = re.fullmatch(r"(每天(?:早上|上午)?(?:九点|9点|0?9:00))?收菜(?:,优先刷?活动)?(?:,最多(\d+)局)?", s)
+    if m:
+        return checked(dict(kind="daily", schedule=bool(m[1]), event="活动" in s, limit=int(m[2] or 40)))
+    m = re.fullmatch(r"(?:把)?([\u4e00-\u9fffA-Za-z0-9·-]{1,20})刷到(\d+)个?(?:,最多(\d+)局)?", s)
+    if m and not re.search("不|别|取消|除非|如果|停止|不要", m[1]):
+        return checked(dict(kind="farm", item=m[1], count=int(m[2]), limit=int(m[3] or 20)))
+    m = re.fullmatch(r"(?:规划|计算)([\u4e00-\u9fffA-Za-z0-9·]{1,16})精[二2](\d+)级(?:,([一二三123])技能专([一二三123]))?", s)
+    if m:
+        return checked(dict(kind="train", name=m[1], elite=2, level=int(m[2]),
+                            skill=quantity(m[3] or "0"), mastery=quantity(m[4] or "0")))
+    return None
+
+
+def plan_prompt(text, previous=None):
+    fields = dict(message=text)
+    if previous:
+        fields["previous"] = previous
+    return PROMPT + "\n" + json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
 
 
 def request_plan(cfg, text, previous=None):
@@ -47,9 +130,14 @@ def request_plan(cfg, text, previous=None):
         raise ai.AdvisorError("请用 1 到 500 字描述目标。")
     if SECRET.search(text) or (cfg.key and len(cfg.key) >= 6 and cfg.key in text):
         raise ai.AdvisorError("消息疑似包含密钥，已拦截。请只在密钥框填写。")
-    payload = dict(previous=previous, message=text)
-    raw = ai.ask(cfg, PROMPT + "\n" + json.dumps(payload, ensure_ascii=False))
-    return parse(raw)
+    raw = ai.ask(cfg, plan_prompt(text, previous))
+    result = parse(raw)
+    if result["kind"] in ("route", "single"):
+        seen = re.findall(r"(?<![A-Z0-9-])\d{1,2}-\d{1,2}(?![A-Z0-9-])", text.upper())
+        stages = {result.get(k) for k in ("stage", "start", "end")}
+        if seen and not set(seen) <= stages:
+            raise ai.AdvisorError("回复中的关卡与指令不符，请核对编号。未执行操作。")
+    return result
 
 
 def parse(raw):
@@ -228,3 +316,24 @@ def daily_plan(intent, profile):
     else:
         p["tasks"] = ["StartUp", *intent["tasks"]]
     return p
+
+
+def review_prompt(folder):
+    latest = max(Path(folder).glob("route_[0-9]*.json"), default=None, key=lambda f: f.stat().st_mtime_ns)
+    if not latest or not re.fullmatch(r"route_[0-9]+\.json", latest.name):
+        raise ValueError("没有连续推关记录。")
+    rows = []
+    for turn in materials.read(latest).get("attempts", [])[-30:]:
+        r = turn.get("report", {})
+        if r.get("state") != "lost":
+            continue
+        phase = r.get("phase")
+        if phase not in ("pressure", "late", "early"):
+            continue
+        rows.append([phase, len(r.get("risks", [])), len(r.get("landed", [])), len(turn.get("team", []))])
+    if not rows:
+        raise ValueError("最近队列没有已核实的失败，未调用模型。")
+    prompt = ("仅根据方舟险地失败统计，给出两条能在游戏里核实的改进建议，中文150字以内。"
+              "每行依次是阶段(pressure持续掉血，late技能挂机，early其他)、掉血预警人数、补位次数、阵容人数。"
+              "无法判断具体漏怪原因，不猜站位或干员。"+json.dumps(rows))
+    return latest.name, prompt, len(rows)
