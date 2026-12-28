@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ark_daily as d
+import ark_pilot as pilot
 import ark_materials as m
 import ark_schedule as scheduler
 
@@ -55,6 +56,35 @@ class Daily(unittest.TestCase):
 
     def names(self):
         return [j["kind"] for j in self.calls]
+
+    def test_event_no_fallback(self):
+        self.profile["event"] = True
+        with patch.object(pilot, "event_stage", return_value=""):
+            self.assertIn("无有效活动关", self.execute())
+        self.assertNotIn("Fight", self.names())
+        self.assertIn("Award", self.names())
+
+    def test_event_valid(self):
+        self.profile["event"] = True
+        with patch.object(pilot, "event_stage", return_value="AB-8"):
+            self.execute()
+        job = self.calls[self.names().index("Fight")]["params"]
+        self.assertEqual((job["stage"], job["times"], job["stone"], job["medicine"]), ("AB-8", 8, 0, 0))
+
+    def test_event_conflict(self):
+        with self.assertRaises(ValueError):
+            d.build(dict(self.profile, event=True, stage="1-7"))
+
+    def test_assistant_farm(self):
+        intent = pilot.parse('{"kind":"farm","item":"固源岩","count":100,"limit":8}')
+        self.profile = pilot.daily_plan(intent, self.profile)
+        self.assertFalse(self.profile["enabled"])
+        self.execute(stock={"101": 96})
+        self.assertEqual(self.names(), ["StartUp", "Depot", "Fight"])
+        self.assertEqual(self.calls[-1]["params"]["drops"], {"101": 4})
+        self.assertEqual(self.calls[-1]["params"]["stage"], "1-7")
+        with self.assertRaises(ValueError):
+            pilot.daily_plan(dict(intent, item="装置"), self.profile)
 
     def test_complete_once(self):
         report = self.execute()

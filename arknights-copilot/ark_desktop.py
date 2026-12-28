@@ -20,6 +20,8 @@ import ark_jobs as jobs
 import ark_route as route
 import ark_daily as daily
 import ark_daily_ui
+import ark_pilot as pilot
+import ark_pilot_ui
 import ark_discover as discover
 import ark_updates as updates
 
@@ -33,7 +35,7 @@ MINT = "#60E0BE"
 PANEL = "#E4ECF7"
 FONT = "Microsoft YaHei UI"
 SETTINGS = jobs.HOME / "device.json"
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 
 
 def sample_rows():
@@ -209,7 +211,7 @@ class App:
         self.retries = tk.StringVar(value="1")
         self.budget = tk.StringVar(value="90")
         self.route_data = None
-        self.status = tk.StringVar(value="准备就绪   ·   可以先用两份示例体验 AI 选作业")
+        self.status = tk.StringVar(value="准备就绪   ·   可以先连模型，也可以直接使用本机功能")
         self.rows = []
         self.snapshot = None
         self.demo = False
@@ -225,14 +227,21 @@ class App:
         rail.pack(side="left", fill="y")
         rail.pack_propagate(False)
         logo = tk.Canvas(rail, width=55, height=54, bg=NAV, highlightthickness=0)
-        logo.pack(anchor="w", padx=22, pady=(27, 8))
+        logo.pack(anchor="w", padx=22, pady=(15, 5))
         logo.create_polygon(3, 41, 25, 3, 48, 41, 36, 41, 25, 22, 14, 41, fill=MINT)
         logo.create_polygon(25, 30, 32, 42, 19, 42, fill=WHITE)
         label(rail, "小白方舟助手", 15, WHITE, True).pack(anchor="w", padx=19)
-        label(rail, "ARK   /   COPILOT", 9, MINT, True).pack(anchor="w", padx=20, pady=(2, 27))
+        label(rail, "ARK   /   COPILOT", 9, MINT, True).pack(anchor="w", padx=20, pady=(2, 14))
+        self.menu["小白助手"] = button(rail, "小白助手", lambda: self.show("小白助手"), anchor="w")
+        self.menu["小白助手"].config(padx=18)
+        self.menu["小白助手"].pack(fill="x", padx=8, pady=3)
+        self.advanced_toggle = button(rail, "＋ 高级设置", self.toggle_advanced, anchor="w")
+        self.advanced_toggle.config(bg="#213E5C", fg=MINT, padx=18)
+        self.advanced_toggle.pack(fill="x", padx=8, pady=3)
+        self.advanced = frame(rail, NAV)
         for i, name in enumerate(("单关作战", "模型服务", "本机设备", "预防补位", "连续推关", "智能日常")):
-            b = button(rail, f"0{i + 1}    {name}", lambda n=name: self.show(n), anchor="w")
-            b.config(pady=9, padx=18)
+            b = button(self.advanced, f"0{i + 1}    {name}", lambda n=name: self.show(n), anchor="w")
+            b.config(pady=5, padx=18)
             b.pack(fill="x", padx=8, pady=2)
             self.menu[name] = b
         label(rail, "桌面版    v" + VERSION, 9, "#A6BED8").pack(
@@ -288,6 +297,7 @@ class App:
                 "本机计划  /  任务完成后记录断点，失败时先核对消耗。定时由 Windows 任务计划执行。",
                 self.build_daily,
             ),
+            ("小白助手", "小白助手", "连接模型，告诉小白你的目标。计划先在本机核对，确认后才执行。", self.build_pilot),
         ]:
             page = frame(area, BG, padx=24, pady=17)
             self.pages[name] = page
@@ -302,14 +312,27 @@ class App:
         for v in (self.stage, self.route_end, self.retries, self.budget, *self.device.values(),
                   *self.costs.values(), self.observe, self.pool, self.smart):
             v.trace_add("write", self.route_invalidate)
-        self.show("单关作战")
+        self.show("小白助手")
         root.after(120, self.poll)
         root.protocol("WM_DELETE_WINDOW", self.close)
 
     def build_daily(self, page):
         self.daily = ark_daily_ui.Panel(self, page, sys.modules[__name__])
 
+    def build_pilot(self, page):
+        self.pilot = ark_pilot_ui.Assistant(self, page, sys.modules[__name__])
+
+    def toggle_advanced(self):
+        if self.advanced.winfo_manager():
+            self.advanced.pack_forget()
+            self.advanced_toggle.config(text="＋ 高级设置")
+        else:
+            self.advanced.pack(fill="x", after=self.advanced_toggle)
+            self.advanced_toggle.config(text="－ 高级设置")
+
     def show(self, name):
+        if name != "小白助手" and not self.advanced.winfo_manager():
+            self.toggle_advanced()
         for key, page in self.pages.items():
             page.pack_forget()
             active = key == name
@@ -429,7 +452,7 @@ class App:
         label(tips, "发送前请核对服务地址", 11, INK, True).pack(anchor="w")
         label(
             tips,
-            "密钥仅在本次窗口中使用，切换服务或修改地址会清空。读取模型会向所填地址发送密钥。\n测试和推荐可能产生 API 费用。推荐只发送关卡、目标与数字统计，不上传干员库或截图。",
+            "密钥仅在本次窗口中使用，切换服务或修改地址会清空。读取模型会向所填地址发送密钥。\nAPI 可能计费。对话发送输入和上个目标，推荐发送关卡、目标与统计，不上传干员库或截图。",
             10,
             SUB,
             justify="left",
@@ -614,7 +637,7 @@ class App:
             callback(data)
         self.submit("正在处理险地队列…", background, finished, local=True)
 
-    def prepare_route(self, files):
+    def prepare_route(self, files, goal=None):
         if self.busy_check():
             return
         try:
@@ -640,6 +663,9 @@ class App:
                 self.route_write("设置已改变，请重新预检。")
                 self.status.set("队列预检结果已失效。")
                 return
+            if goal:
+                for _, rows in queue:
+                    rows.sort(key=lambda r: pilot.rank(r, goal))
             self.route_data = settings, queue
             lines = []
             for code, rows in queue:
@@ -1020,7 +1046,7 @@ class App:
             "smart": self.smart.get() and mode == "Adverse",
         }
 
-    def prepare(self, kind):
+    def prepare(self, kind, goal=None):
         if self.busy_check():
             return
         snapshot = self.inputs()
@@ -1042,6 +1068,8 @@ class App:
                 self.write("预检期间设置有变动，请重新查询或导入。")
                 self.status.set("已忽略旧设置的预检结果。")
                 return
+            if goal:
+                result["rows"].sort(key=lambda r: pilot.rank(r, goal))
             self.load_rows(result["rows"], snapshot)
             if result["skipped"]:
                 self.status.set(f"已通过 {len(self.rows)} 份，另有 {len(result['skipped'])} 份不匹配。")

@@ -1,8 +1,10 @@
 # 小白值班记 02–04 · 小白方舟助手
 
-**[下载小白方舟助手 · Windows x64](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.2.0)** · [1.0.0 升级补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.2.0/XiaobaiArk-v1.2.0-patch-windows-x64.zip) · [使用与更新说明](DESKTOP.md)
+**[下载小白方舟助手 · Windows x64](https://github.com/moyifeiyuan/ai-automation-kit/releases/tag/arknights-desktop-v1.2.1)** · [1.0.0 升级补丁](https://github.com/moyifeiyuan/ai-automation-kit/releases/download/arknights-desktop-v1.2.1/XiaobaiArk-v1.2.1-patch-windows-x64.zip) · [使用与更新说明](DESKTOP.md)
 
 首次使用选完整包。1.0.1 及以后版本点左下角「检查更新」。1.0.0 用户退出助手，将补丁解压到原 EXE 所在目录，保留原来的 `_internal`。
+
+**[1.2.1 小白助手](DESKTOP.md)**　首页选服务商，填 API Key，点「开始配置」。小白会测试模型连接、检查本机环境，再按你的话填写计划。试试“推 17-9 到 17-11 险地，最多用 90 理智”，再说“改成 60”。确认前不会开战。原有六个页面收在「高级设置」。
 
 **[1.2.0 智能日常](DESKTOP.md)**　可选 08:57 准备 MuMu、09:00 托管，记录断点并生成本地战报。可按目标库存规划材料，按指定关卡刷取。公招、购物和作战结果不明时不重复消费。运行前请核对任务偏好和资源上限。无需模型密钥。
 
@@ -10,7 +12,7 @@
 
 **1.0.2 新增设备自动识别。** 打开「本机设备」，助手会查找常用 MAA 安装目录，读取连接配置和本机 ADB 在线地址。多个候选地址可从下拉框选择。核对后点「保存设备」。
 
-完整解压后双击 `XiaobaiArk.exe`。在「模型服务」里点选 DeepSeek、Kimi 或 Qwen，填入自己的 API Key。通过「试用示例」即可体验 AI 选作业。实际打关还需要本机 MAA 和 ADB。下方的 Python 安装步骤适用于命令行版。
+完整解压后双击 `XiaobaiArk.exe`。首页支持 DeepSeek、Kimi 和通义千问。也可以展开「高级设置」，在「单关作战」用「试用示例」体验 AI 选作业。实际打关还需要本机 MAA 和 ADB。下方的 Python 安装步骤适用于命令行版。
 
 **[新增预防补位与只观察模式](ASSIST.md)**。第 17 章的 8 个险地关卡可按主力掉血情况派医疗、重装或快速复活干员。默认只预览。原有的 `--bench` 仍只把后备编进队伍。
 

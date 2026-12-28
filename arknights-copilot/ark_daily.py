@@ -99,6 +99,8 @@ def build(profile):
     if not all(device.get(k) for k in ("maa", "adb", "address")):
         raise ValueError("请在本机设备页确认 MAA、ADB 和地址。")
     goals = materials.parse(profile.get("targets", ""), device["maa"])
+    if profile.get("event") and ("Fight" not in tasks or profile.get("stage") or goals):
+        raise ValueError("优先活动需要勾选作战，并留空固定关卡和材料目标。")
     settings = params(device["maa"], profile)
     enabled = {"StartUp", *tasks}
     if goals:
@@ -323,6 +325,16 @@ def run(profile, caller, emit, stop, folder=BASE, today=None):
         return {}
 
     def run_fights(stock):
+        if profile.get("event"):
+            if rows.get("Fight", {}).get("status") in ("完成", "待复核", "跳过"):
+                return
+            from ark_pilot import event_stage
+            stage = event_stage(profile["device"]["maa"])
+            if not stage:
+                save("Fight", "跳过", "无有效活动关，未刷取。")
+                return
+            step("Fight", "Fight", fight(stage, profile["limit"]), stage + " · 活动")
+            return
         if not goals:
             cfg = settings["Fight"]
             step("Fight", "Fight", cfg, cfg["stage"] or "上次作战")

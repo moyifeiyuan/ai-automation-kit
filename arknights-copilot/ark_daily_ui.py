@@ -18,6 +18,7 @@ class Panel:
         self.configured = self.saved.get("device", {})
         self.tasks = {}
         self.monitor = tk.BooleanVar(value=self.saved.get("enabled", False))
+        self.event = tk.BooleanVar(value=self.saved.get("event", False))
         self.stage = tk.StringVar(value=self.saved.get("stage", ""))
         self.limit = tk.StringVar(value=str(self.saved.get("limit", 40)))
         pane = ui.card(page)
@@ -33,7 +34,7 @@ class Panel:
         line.pack(fill="x", pady=(8, 0))
         ui.label(line, "日常关卡", 10, ui.SUB).pack(side="left")
         ui.entry(line, self.stage, width=9).pack(side="left", padx=8)
-        ui.label(line, "留空沿用上次", 9, ui.SUB).pack(side="left")
+        tk.Checkbutton(line, text="优先活动", variable=self.event, font=(ui.FONT, 9), bg="white").pack(side="left")
         ui.label(line, "每日上限", 10, ui.SUB).pack(side="left", padx=(16, 6))
         ui.entry(line, self.limit, width=4).pack(side="left")
         ui.label(line, "局", 10, ui.SUB).pack(side="left", padx=4)
@@ -79,6 +80,8 @@ class Panel:
         p = dict(tasks=[k for k, v in self.tasks.items() if v.get()], device=self.device(),
                  stage=self.stage.get().strip(), limit=int(self.limit.get()), catalog=self.catalog,
                  targets=self.text.get("1.0", "end").strip(), enabled=self.monitor.get())
+        if self.event.get():
+            p["event"] = True
         d.build(p)
         return p
 
@@ -99,14 +102,15 @@ class Panel:
     def save(self):
         try:
             p = self.profile()
-            if p.get("enabled") and ark_schedule.MARKER.exists() and p != self.saved:
-                if not messagebox.askyesno("更改托管计划", "保存后下一次定时将使用这些设置，可能消耗理智、信用、无人机和招聘许可。确认更改？", default="no"):
+            if p.get("enabled") and p != self.saved:
+                if not messagebox.askyesno("更改托管计划", "保存后，已安装的定时将使用这些设置，可能消耗理智、信用、无人机和招聘许可。确认更改？", default="no"):
                     return
             d.BASE.mkdir(exist_ok=True, parents=True)
             d.ark.save(d.PROFILE, p)
             self.saved = p
             self.app.status.set("已保存本机计划。当天开始后修改的目标下次生效。")
             self.preview()
+            return True
         except Exception as exc:
             messagebox.showwarning("未保存", str(exc))
 
@@ -117,7 +121,9 @@ class Panel:
             msg = " → ".join(d.LABEL[t] for t in tasks)
             if "Fight" in tasks:
                 msg += f"\n最多 {p['limit']} 局 · 不用药，不碎石"
-                if not goals:
+                if p.get("event"):
+                    msg += " · 优先活动，无有效活动时跳过作战"
+                elif not goals:
                     msg += " · " + (plans["Fight"]["stage"] or "上次作战")
             if goals:
                 cache = d.BASE / "inventory.json"
@@ -174,6 +180,8 @@ class Panel:
             steps, plans, goals = d.build(p)
             q = " → ".join(d.LABEL[k] for k in steps)
             if "Fight" in steps:
+                q += "\n" + ("优先活动，无有效活动时跳过作战" if p.get("event") else
+                            p["targets"] or p["stage"] or "上次作战")
                 q += f"\n实战上限 {p['limit']} 局，不用药、不碎石。"
             if "Mall" in steps and plans["Mall"]["shopping"]:
                 q += "\n将按 MAA 设置使用信用购物。"
@@ -190,7 +198,7 @@ class Panel:
             self.app.status.set(text.splitlines()[0])
         self.app.submit("正在读取日常断点…", work, done, local=True)
 
-    def growth(self):
+    def growth(self, preset=None):
         if not self.catalog or not (Path(self.catalog) / "character.json").exists():
             directory = filedialog.askdirectory(title="选择含 character.json、items_cn.json 和 level_table.json 的资料目录")
             if not directory:
@@ -207,7 +215,7 @@ class Panel:
             row = u.frame(pane)
             row.pack(fill="x", pady=5)
             u.label(row, key, 10, u.SUB, width=26).pack(side="left")
-            var = tk.StringVar(value=initial)
+            var = tk.StringVar(value=preset[len(fields)] if preset else initial)
             u.entry(row, var, width=15).pack(side="left")
             fields.append(var)
         u.label(pane, "用空格分隔数字。例：当前 1 60 6，三技能专三填 3 0 3。\n不会升级、合成、专精或自动改写刷取关卡。",
