@@ -18,6 +18,8 @@ PROMPT = """你是明日方舟计划解析器。只返回一个紧凑JSON对象�
 日常{"kind":"daily","tasks":["Fight"],"event":true,"limit":20} 仅指定任务。Recruit公招 Infrast基建 Mall信用 Award领奖 Depot仓库 Fight刷关。活动不猜关卡。
 材料{"kind":"farm","item":"固源岩","count":100} count目标总库存。日常与刷取可选stage和limit局数，明确每天九点才填schedule为true。
 养成{"kind":"train","name":"维什戴尔","elite":2,"level":90,"rank":7,"skill":3,"mastery":3} 仅明确提供时填current[精,级,技能等级]和owned当前专精。
+内存或卡顿诊断{"kind":"memory"}，查看上次演习{"kind":"recap"}，新手引导{"kind":"help"}。
+雪山降临 OS-EX-2、OS-EX-3、OS-EX-5 普通演习{"kind":"practice","stage":"OS-EX-3"}。禁止填重试次数、PID 或系统命令。
 {"kind":"sync"}同步 {"kind":"report"}战报 {"kind":"device"}设备。"""
 SECRET = re.compile(r"(?i)(?:sk-[a-z0-9_-]{8,}|bearer\s+\S+|(?:api[ _-]?key|密钥|密码)\s*[:=：]\s*\S+)")
 
@@ -123,6 +125,61 @@ def check_time(s, before, inherited, scheduled):
     return recurring and len(times) == 1 and times[0] in ("9点", "09点", "九点", "09:00", "9:00")
 
 
+PRACTICE = {"OS-EX-2": "敬友邻", "OS-EX-3": "御外敌", "OS-EX-5": "皮毛加身"}
+MEMORY = r"内存|RAM\b|电脑.{0,5}(?:卡|慢)|模拟器.{0,5}卡"
+EXERCISE = r"演习|练习|试练|模拟作战|练一练|练一下|练(?=(?:OS-)?EX)"
+
+
+def helper_intent(text, previous=None):
+    import unicodedata
+
+    s = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text)).upper().rstrip("。.!！?")
+    s = s.replace("—", "-").replace("–", "-")
+    before = previous or {}
+    if re.search(r"不要|取消|先别|别打|别清|不练|不演习|别练|不执行|不用了|禁止|暂时不|停止", s):
+        return None
+    if re.search(MEMORY, s):
+        if re.search(r"关卡|演习|突袭|险地|收菜|刷到", s):
+            return dict(kind="ask", question="请先发一个目标。可以先发「检查内存」，再发作战要求。")
+        return dict(kind="memory")
+    if re.fullmatch(
+        r"(?:帮我)?(?:看一下|看看|查看|上次的?)?(?:演习复盘|复盘|上次演习|演习记录|为什么失败了?|上次怎么输的)",
+        s,
+    ):
+        return dict(kind="recap")
+    if s in ("不会用", "怎么用", "你能做什么", "你会什么", "能干嘛", "帮助", "新手教程", "我该做什么"):
+        return dict(kind="help")
+    if (
+        before.get("kind") == "practice"
+        and before.get("stage") in PRACTICE
+        and s in ("换个关", "换一关", "再练一次", "再试一次", "继续演习")
+    ):
+        if s.startswith("换"):
+            return dict(kind="ask", question="想练哪关？可以发「练 EX-2」「练 EX-3」或「练 EX-5」。")
+        return dict(kind="practice", stage=before["stage"])
+    if re.search(EXERCISE, before.get("clarify", "").upper()) and re.fullmatch(r"(?:OS-?)?EX-?[235]", s):
+        s = "演习" + s
+    if not re.search(EXERCISE, s):
+        return None
+    flat = re.sub(r"(?<![A-Z0-9-])(?:OS-?)?EX-?([235])(?![A-Z0-9-])", r"OS-EX-\1", s)
+    codes = re.findall(CODE, flat)
+    if not codes and not re.search(r"[0-9]", s):
+        named = [k for k, v in PRACTICE.items() if v in s]
+        if not named:
+            return dict(
+                kind="ask",
+                question="想试哪关？发「练 EX-2」「练 EX-3」或「练 EX-5」。我会用《雪山降临》的普通演习。",
+            )
+        codes = named
+    if not any(c in PRACTICE for c in codes):
+        return None
+    if len(codes) != 1 or re.search("突袭|实战|险地|正式|定时|每天|代打|刷到|碎石|用药|连打|批量", s):
+        return dict(
+            kind="ask", question="一次只能安排一关普通演习。请单独发关卡号和模式，例如「演习 OS-EX-3」。"
+        )
+    return dict(kind="practice", stage=codes[0])
+
+
 def verify_scope(text, previous, plan):
     """核对模型提案。关卡精确比对，禁止把既有目标当成扩大范围的权限。"""
     import unicodedata
@@ -136,6 +193,9 @@ def verify_scope(text, previous, plan):
     def require(ok):
         if not ok:
             raise ai.AdvisorError("回复与指令的关卡、模式或任务范围不符，请写明完整目标。未执行操作。")
+    if plan["kind"] in ("memory","practice","recap","help"):
+        require(helper_intent(text,previous)==plan)
+        return plan
     if change:
         require(plan == change)
         return change
@@ -253,6 +313,9 @@ def local_plan(text, previous=None):
     """只接受完整、无歧义的本地句式，所有结果再走公共校验。"""
     import unicodedata
     s = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text)).rstrip("。.!！")
+    intent = helper_intent(text, previous)
+    if intent:
+        return intent
     s = re.sub(r"^(?:请)?(?:帮我|给我)?", "", s)
     s = s.replace("，", ",").replace("、", ",")
     if re.fullmatch(r"(?:查看|查|看下|看一下)?(?:今日|今天的?|本日)?战报", s):
@@ -415,8 +478,11 @@ def parse(raw):
         obj = json.loads(fence[1] if fence else raw, object_pairs_hook=unique)
         check(isinstance(obj, dict))
         kind = obj["kind"]
-        if kind in ("sync", "report", "device"):
+        if kind in ("sync", "report", "device","help","recap","memory"):
             fields()
+        elif kind == "practice":
+            fields("stage")
+            check(obj["stage"] in PRACTICE)
         elif kind == "ask":
             fields("question")
             q = obj["question"]

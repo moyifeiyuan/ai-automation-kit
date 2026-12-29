@@ -24,6 +24,7 @@ import ark_pilot as pilot
 import ark_pilot_ui
 import ark_scout_ui
 import ark_meter
+import ark_memory
 import ark_meter_ui
 import ark_discover as discover
 import ark_updates as updates
@@ -38,7 +39,7 @@ MINT = "#60E0BE"
 PANEL = "#E4ECF7"
 FONT = "Microsoft YaHei UI"
 SETTINGS = jobs.HOME / "device.json"
-VERSION = "1.3.1"
+VERSION = "1.4.0"
 
 
 def sample_rows():
@@ -274,6 +275,9 @@ class App:
         usage_button = button(foot, "用量与预算", lambda: ark_meter_ui.panel(self, sys.modules[__name__]))
         usage_button.config(pady=1, padx=9)
         usage_button.pack(side="right")
+        memory = button(foot, "内存助手", self.memory_tool)
+        memory.config(pady=1, padx=9)
+        memory.pack(side="right", padx=(0, 8))
         self.indicator = label(foot, "●", 10, "#108168")
         self.indicator.pack(side="left")
         label(foot, "", 9, SUB, textvariable=self.status).pack(side="left", fill="x", expand=True, padx=8)
@@ -316,7 +320,7 @@ class App:
                 "本机计划  /  任务完成后记录断点，失败时先核对消耗。定时由 Windows 任务计划执行。",
                 self.build_daily,
             ),
-            ("小白助手", "小白助手", "常用指令直接发送，复杂需求可连接模型。计划核对后再执行。", self.build_pilot),
+            ("小白助手", "小白助手", "告诉小白你想做什么。涉及游戏操作时，小白会先和你核对。", self.build_pilot),
         ]:
             page = frame(area, BG, padx=24, pady=17)
             self.pages[name] = page
@@ -335,6 +339,12 @@ class App:
         root.after(120, self.poll)
         root.after(2000, self.meter_tick)
         root.protocol("WM_DELETE_WINDOW", self.close)
+
+    def memory_tool(self):
+        try:
+            ark_memory.launch(jobs.HOME)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            messagebox.showerror("内存助手", "未能打开内存助手，请检查 .NET Framework 和程序文件。\n" + str(exc))
 
     def refresh_meter(self):
         try:
@@ -389,7 +399,7 @@ class App:
         self.caption = label(bar, "候选作业", 12, INK, True)
         self.caption.pack(side="left")
         button(bar, "开荒分析", lambda: ark_scout_ui.open_panel(
-            self.root, self.device_config().get("maa"), jobs.HOME / "scout", self.stage.get(), self.os10
+            self.root, self.device_config().get("maa"), jobs.HOME / "scout", self.stage.get(), self.practice
         )).pack(side="left", padx=10)
         button(bar, "AI 推荐", self.recommend, True).pack(side="right")
         combo(bar, self.goal, ai.GOALS, width=10).pack(side="right", padx=10)
@@ -439,6 +449,70 @@ class App:
         button(self.bottom, "查看作业", self.view).pack(side="right", padx=8)
         self.summary = label(self.bottom, "尚未预检    /    不会自动开战", 10, SUB)
         self.summary.pack(side="left")
+
+    def practice(self, window, code, reply=None, resume=False):
+        if code == "OS-10":
+            return self.os10(window)
+        if self.busy_check() or code not in ("OS-EX-2", "OS-EX-3", "OS-EX-5"):
+            return
+        device = "落雪防护装置" if code == "OS-EX-2" else "积雪固定装置"
+        panel = tk.Toplevel(window)
+        panel.title(code + " · 演习与复盘")
+        panel.configure(bg=WHITE, padx=24, pady=20)
+        panel.transient(window)
+        panel.grab_set()
+        label(panel, code + "   /   普通演习", 16, INK, True).pack(anchor="w")
+        for line in (
+            "先退出其他 MAA，在国服游戏打开本关普通详情页，保留「演习」按钮。",
+            "左侧装置选「" + device + "」。预先选好队伍，前七位按以下顺序排列。",
+            "德克萨斯 S1、圣聆初雪 S2、夜莺 S2、缄默德克萨斯 S3、",
+            "逻各斯 S1、Mon3tr S1、塔露拉 S3。其余位置留空。",
+            "请自行核对技能、顺序和练度。不会重组编队或改装置。",
+            "可能消耗演习券。识别失败即停，请留意模拟器。",
+        ):
+            label(panel, line, 10, SUB).pack(anchor="w", pady=(8, 0))
+        retry = tk.BooleanVar(panel, False)
+        if resume:
+            label(panel, "采用上次复盘建议，只演习一局。", 10, BLUE, True).pack(anchor="w", pady=15)
+        else:
+            tk.Checkbutton(
+                panel,
+                text="明确战败后调整本关作业，再演习一次（合计最多两局）",
+                variable=retry,
+                bg=WHITE,
+                fg=INK,
+                font=(FONT, 10, "bold"),
+            ).pack(anchor="w", pady=15)
+
+        def done(result):
+            self.status.set(code + " 演习已结束，复盘已保存。")
+            if reply:
+                reply(result["info"])
+                self.pilot.action("查看复盘", self.pilot.recap)
+            else:
+                messagebox.showinfo(code + " 演习复盘", result["info"])
+
+        def start():
+            if self.busy_check():
+                return
+            job = {
+                **self.device_config(),
+                "task": "practice",
+                "code": code,
+                "mode": "Exercise",
+                "retry": retry.get(),
+                "resume": resume,
+            }
+            if reply:
+                panel.destroy()
+                self.pilot.action()
+                reply("正在核对游戏画面。识别通过后会开始演习，请先不要操作模拟器。")
+            else:
+                window.destroy()
+            self.local(job, done)
+
+        button(panel, "确认并开始演习", start, True).pack(side="right")
+        button(panel, "取消", panel.destroy).pack(side="right", padx=8)
 
     def os10(self, window):
         if self.busy_check():

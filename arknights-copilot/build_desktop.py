@@ -13,12 +13,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import ark_updates as updates
+import ark_memory
 
 NAME = "XiaobaiArk"
 PY = Path(sys.base_prefix)
 
 
 def freeze(out):
+    if "--use-release-memory" in sys.argv:
+        exe = out / "XiaobaiMemory.exe"
+        if updates.digest(exe) != "fbebcf97b2fc31797e4573d5122c66f5763c0319a29bf5f75e2f839ca82c6985":
+            raise ValueError("内存工具与已发布的独立版不一致。")
+    else:
+        exe = ark_memory.compile_tool(out)
+    (out / "xiaobai_memory_payload.py").write_text("DATA = " + repr(exe.read_bytes()), encoding="ascii")
+    exe.with_suffix(".exe.sha256").write_text(updates.digest(exe) + "  " + exe.name + chr(10), encoding="ascii")
     # 一些 Windows Python 3.13 虚拟环境不会自动找到 Tcl。
     for name in ("tcl", "tk"):
         lib = PY / "tcl" / f"{name}8.6"
@@ -30,6 +39,8 @@ def freeze(out):
             "-m",
             "PyInstaller",
             "--clean",
+            "--paths", str(out),
+            "--hidden-import", "xiaobai_memory_payload",
             "--onedir",
             "--windowed",
             "--noupx",
@@ -109,6 +120,8 @@ def package(out):
         "试一把默认失败即停。只重试一次允许再打一局。发送后请核对关卡、次数和理智预算。\n"
         "首页可切换四种人格。发「来一碗炒饭」体验本机回复。自由闲聊点「闲聊」，联网可能计费。\n"
         "单关作战 → 开荒分析。点击更新公开数据获取路线与图鉴，分析不调用模型。\n"
+        "右下角的内存助手可独立使用。只整理勾选的后台工作集，应用可能重新占用内存。\n"
+        "OS-EX-2、3、5 普通详情页可试用「演习与复盘」，默认一局。装置和技能见 DESKTOP.md。\n"
         "OS-10 可单独试用一次实验演习。请先读 DESKTOP.md，核对编队、技能和蓝色 PLAN。\n"
         "首页示例可直接发送。右下角可看用量与预算，默认每天 20000 Token。\n"
         "复杂目标可用自己的 API Key 连接模型。测试与联网对话可能计费。\n"

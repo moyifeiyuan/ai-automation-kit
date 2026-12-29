@@ -22,7 +22,12 @@ class Assistant:
         self.voice_id = persona.load(self.voice_file)
         self.voice_name = tk.StringVar(value=persona.NAMES[self.voice_id])
         self.turns = {}
-        pane = u.card(page)
+        bar = u.frame(page, u.BG)
+        bar.pack(fill="x", pady=(0, 8))
+        self.model_toggle = u.button(bar, "连接模型 ▾", self.toggle_model)
+        self.model_toggle.pack(side="right")
+        u.label(bar,"本机助手已就绪   ·   常用任务无需密钥",10,"#127062",True).pack(side="left")
+        self.model_pane = pane = u.frame(page, padx=16, pady=10)
         top = u.frame(pane)
         top.pack(fill="x")
         self.providers = {}
@@ -44,7 +49,7 @@ class Assistant:
         self.privacy = u.label(pane, "", 9, u.SUB, justify="left")
         self.privacy.pack(anchor="w")
         u.label(pane, "", 9, "#127062", True, textvariable=a.usage).pack(anchor="w", pady=(3, 0))
-        chat = u.card(page, True)
+        self.chat = chat = u.card(page, True)
         tools = u.frame(chat)
         tools.pack(fill="x")
         u.label(tools, "小白", 12, u.INK, True).pack(side="left")
@@ -70,12 +75,16 @@ class Assistant:
         ex.pack(fill="x", pady=(0, 8))
         for short, example in (
             ("推险地", "帮我推 17-9 到 17-11 险地，求稳，最多用 90 理智"),
-            ("试一把", "17-13 走险地，只有二十五点理智，最多试一次"),
+            ("练关", "帮我练 EX-3"),
+            ("内存", "电脑有点卡，看看内存"),
+            ("复盘", "演习复盘"),
             ("收菜", "每天早上九点收菜，优先刷活动，最多 20 局"),
             ("刷材料", "把固源岩刷到 100 个，最多 15 局"),
             ("养成", "帮我规划一下 EW 精二九十级，三技能专三"),
         ):
-            u.button(ex, short, lambda t=example: self.fill(t)).pack(side="left", padx=(0, 5))
+            b = u.button(ex, short, lambda t=example: self.fill(t))
+            b.config(padx=8)
+            b.pack(side="left", padx=(0, 4))
         self.apply_button = u.button(ex, "查看计划", self.apply, True)
         self.apply_button.pack(side="right")
         row = u.frame(chat)
@@ -95,6 +104,115 @@ class Assistant:
     @property
     def voice(self):
         return persona.VOICES[self.voice_id]
+
+    def toggle_model(self):
+        if self.model_pane.winfo_manager():
+            self.model_pane.pack_forget()
+            self.model_toggle.config(text="连接模型 ▾" if not self.connected else "模型设置 ▾")
+        else:
+            self.model_pane.pack(fill="x", before=self.chat, pady=(0, 8))
+            self.model_toggle.config(text="收起设置 ▴")
+
+    def help(self):
+        self.write(
+            "我能帮你检查电脑、安排收菜、练关和复盘。先说想做什么，剩下的我一步步带你做。"
+            "\n比如发「电脑有点卡」「帮我练 EX-3」「看看上次演习」。这些都不用填密钥。"
+            "\n想用自己的模型，再点「连接模型」。需要操作游戏时，我会先让你核对。"
+        )
+        self.action("检查设备", self.detect)
+
+    def memory(self):
+        import ark_memory
+
+        load, free, total = ark_memory.status()
+        advice = (
+            "现在内存够用，暂时不用整理。卡顿也可能和 CPU 或显卡有关。"
+            if load < 80
+            else "内存比较紧张。打开后我会筛掉前台和繁忙程序。点「智能勾选」，确认没有正在工作的应用再整理。"
+        )
+        self.write(
+            f"物理内存已用 {load}%，还剩 {free:.1f} GB，共 {total:.1f} GB。\n"
+            + advice
+            + "\n整理不会关程序。再次使用时，内存占用可能回升。"
+        )
+        self.action("打开内存助手", self.app.memory_tool)
+
+    def recap(self):
+        folder = jobs.HOME / "firstclear"
+        path = max(
+            folder.glob("OS-EX-*_practice/review.json"), key=lambda p: p.stat().st_mtime, default=None
+        )
+        if not path:
+            self.write("还没有新版的演习记录。发「练 EX-3」试一次，结束后我会记下结果。")
+            return
+        import json
+
+        rows = json.loads(path.read_text("utf8"))
+        lines = []
+        for r in rows:
+            code = r["code"]
+            outcome = {"won": "三星", "lost": "战败", "uncertain": "未核实结算"}[r["state"]]
+            lines.append(f"{code} 第 {r['attempt']} 局 · {outcome}。{r['change']}。")
+            if r.get("stop"):
+                lines.append(r["stop"])
+            if r.get("first_leak") is not None:
+                label = "战败前最后采样" if r.get("estimated") else "首次发现防御点下降"
+                lines.append(f"{label}在约 {r['first_leak']} 击杀时。")
+            if r.get("suggestion"):
+                lines.append("下次建议 · " + r["suggestion"])
+        self.write("\n".join(lines))
+        if rows and code in pilot.PRACTICE:
+            if rows[-1].get("suggestion"):
+                self.action("按建议练", lambda: self.guide(code, True))
+            else:
+                self.action("再练这关", lambda: self.guide(code))
+
+    def guide(self, code, resume=False):
+        import ark_scout
+
+        a = self.app
+        d = a.device_config()
+
+        def valid(d):
+            return (
+                discover.valid_maa(discover.local_path(d["maa"]))
+                and discover.valid_adb(discover.local_path(d["adb"]))
+                and discover.endpoint(d["address"])
+            )
+
+        if not valid(d):
+            a.detect_device(initial=True)
+            d = a.device_config()
+            if not valid(d):
+                self.write("还没连上模拟器。先打开 MuMu 和国服游戏，再点「重新检测」。")
+                self.action("重新检测", lambda: self.guide(code, resume))
+                return
+        try:
+            report = ark_scout.load(d["maa"], jobs.HOME / "scout", code)
+            if report["map"]["stageId"] != "act46side_ex0" + code[-1]:
+                raise ValueError("关卡编号不匹配")
+        except (ValueError, OSError):
+            self.write("本机没有匹配的地图，请先更新 MAA 资源。")
+            self.action("检查设备", self.detect)
+            return
+        device = "落雪防护装置" if code == "OS-EX-2" else "积雪固定装置"
+        reason = {
+            "OS-EX-2": "守住拐角，让高台覆盖下路。",
+            "OS-EX-3": "从禁区外输出，分两次固定积雪。",
+            "OS-EX-5": "先锋守出口，后半段用缄默德克萨斯补位。",
+        }[code]
+        self.write(
+            f"我找到了《雪山降临》{code}「{pilot.PRACTICE[code]}」。{reason}\n"
+            f"先打开这关的普通详情页，左侧选「{device}」。留在能看到「演习」的界面。"
+            "\n点「核对并演习」看队伍要求。我来点演习、部署和复盘。默认只练一局，不用理智。"
+        )
+
+        def ready():
+            if d != a.device_config():
+                return self.guide(code, resume)
+            a.practice(a.root, code, self.write, resume)
+
+        self.action("核对并演习", ready)
 
     def choose_voice(self, _event=None):
         index = self.selector.current()
@@ -139,8 +257,8 @@ class Assistant:
         self.log.delete("1.0", "end")
         self.log.config(state="disabled")
         self.turns.clear()
-        self.write(self.voice.welcome + "\n示例可直接发送。点「闲聊」只聊天，不操作游戏。"
-                   + ("联网需先配置模型。" if self.connected is None else ""))
+        self.write(self.voice.welcome + "\n告诉我想做什么，比如「电脑有点卡」「帮我练 EX-3」或「每天早上九点收菜」。点下方示例再发送。"
+                   + ("常用任务无需配置模型。" if self.connected is None else ""))
 
     def changed(self, *_):
         self.connected = self.previous = None
@@ -276,7 +394,7 @@ class Assistant:
     def chat_turn(self, text, cfg, line):
         a = self.app
         if line is None and self.connected != cfg:
-            self.write("自由闲聊需要先配置模型。也可以直接发「你好」或「来一碗炒饭」试试本机回复。")
+            self.write("自由闲聊可点「连接模型」配置。也可以直接发「你好」或「来一碗炒饭」试试本机回复。")
             return
         # 旧计划不再有可点击的执行按钮。保留结构化目标，以便继续修改预算等参数。
         self.write(text, me=True)
@@ -315,6 +433,22 @@ class Assistant:
         if len(text) > 500:
             self.write("请将本条消息缩短至 500 字以内。", warning=True)
             return
+        if not chat and self.next_action:
+            answer = text.strip(" 。！!，,")
+            if answer in ("取消", "先别", "停", "算了", "先不", "不用了"):
+                self.input.set("")
+                self.write(text, me=True)
+                self.action()
+                self.previous = None
+                self.write("已取消待确认的计划。")
+                return
+            if (answer in ("好", "好的", "可以", "继续", "行", "打开", "开始吧", "试试")
+                    and self.apply_button.cget("text") in ("核对并演习","再练这关","按建议练","查看复盘",
+                                                           "打开内存助手","重新检测","连接模型")):
+                self.input.set("")
+                self.write(text, me=True)
+                self.apply()
+                return
         previous = self.previous
         self.action()
         line = persona.smalltalk(self.voice_id, text, self.turns)
@@ -326,7 +460,9 @@ class Assistant:
             self.write(exc, warning=True)
             return
         if not local and self.connected != cfg:
-            self.write("这句话需要模型，请点「开始配置」。目标会保留。")
+            self.write("这句话我在本机还没听懂。可以说「怎么用」，或点「连接模型」后再发。目标已保留。")
+            if not self.model_pane.winfo_manager():
+                self.action("连接模型", self.toggle_model)
             return
         self.write(text, me=True)
         self.input.set("")
@@ -343,7 +479,7 @@ class Assistant:
             a.meter.local = True
             a.refresh_meter()
             self.write("本机解析 · 0 Token")
-            if local["kind"] not in ("device", "report", "sync") and not a.device_config()["maa"]:
+            if local["kind"] not in ("device", "report", "sync", "practice", "memory", "recap", "ask", "help") and not a.device_config()["maa"]:
                 self.detect()
             done(local)
             return
@@ -364,6 +500,10 @@ class Assistant:
         a.status.set("本机已核对计划格式 · 未开战")
         try:
             kind = plan["kind"]
+            if kind in ("memory", "recap", "help"):
+                return {"memory": self.memory, "recap": self.recap, "help": self.help}[kind]()
+            if kind == "practice":
+                return self.guide(plan["stage"])
             if kind == "ask":
                 self.write(plan["question"])
                 return

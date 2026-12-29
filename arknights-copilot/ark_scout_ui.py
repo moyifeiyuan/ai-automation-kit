@@ -73,7 +73,7 @@ class Panel:
         self.exercise = exercise
         self.try_stage = tk.Button(top, text="OS-10 演习 · 实验", font=(FONT, 10, "bold"),
                                    bg=GOLD, fg=BG, relief="flat", padx=10, pady=5,
-                                   command=lambda: exercise(win))
+                                   command=lambda: exercise(win, self.data["map"]["code"]))
         self.code.trace_add("write", lambda *_: self.try_stage.pack_forget())
         tk.Label(top, text="分析不调用模型", font=(FONT, 10), bg=BG, fg=MUTED).pack(side="right")
         self.status = tk.Label(win, font=(FONT, 10), anchor="w", bg=BG, fg=MUTED, wraplength=780, justify="left")
@@ -149,8 +149,12 @@ class Panel:
                 return
             self.data = result
             m = result["map"]
-            if (self.exercise and m["stageId"] == "act46side_10" and m["code"] == "OS-10"
-                    and self.code.get().strip().upper() == "OS-10"):
+            code = m["code"]
+            known = {"OS-10": "act46side_10", "OS-EX-2": "act46side_ex02",
+                     "OS-EX-3": "act46side_ex03", "OS-EX-5": "act46side_ex05"}
+            if (self.exercise and code in known and m["stageId"] == known[code]
+                    and self.code.get().strip().upper() == code):
+                self.try_stage.config(text="OS-10 演习 · 实验" if code == "OS-10" else "演习与复盘")
                 self.try_stage.pack(side="left", padx=6)
             self.title.config(text=m["code"] + "   " + m["name"])
             self.status.config(text="基础关卡    /    “更新公开数据”从 GitHub 获取对应关卡和图鉴，只请求公开文件，不上传游戏画面。")
